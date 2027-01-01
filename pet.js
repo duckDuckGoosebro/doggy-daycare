@@ -179,6 +179,13 @@ export function wallet(db, who) {
   return base + pet.won + (level(pet) - 1) * LEVEL_POINTS + badges - pet.spent;
 }
 
+// everyone's best score in one game, highest first; ties share a place
+export function gameBoard(db, game) {
+  const rows = Object.entries(db.pets || {}).filter(([, pet]) => pet.best?.[game] > 0)
+    .map(([who, pet]) => ({ who, score: pet.best[game], dog: pet.name })).sort((a, b) => b.score - a.score || a.who.localeCompare(b.who));
+  return rows.map((r) => ({ ...r, rank: rows.findIndex((x) => x.score === r.score) + 1 }));
+}
+
 // ---------- changes ----------
 function mine(db, who, now) {
   const pet = db.pets?.[who];

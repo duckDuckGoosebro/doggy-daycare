@@ -243,6 +243,8 @@ for (let n = 1; n <= LEVELS; n++) {
 }
 assert.deepEqual(makeLevel(42), makeLevel(42)); // everyone gets the same level
 
+assert.deepEqual(P.gameBoard({ pets: { A: { name: 'x', best: { run: 5 } }, B: { name: 'y', best: { run: 9 } }, C: { name: 'z', best: { run: 9 } }, D: { name: 'w', best: {} } } }, 'run').map((r) => [r.who, r.rank]), [['B', 1], ['C', 1], ['A', 3]]);
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

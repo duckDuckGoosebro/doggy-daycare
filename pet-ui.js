@@ -115,7 +115,16 @@ export function petUI(ctx) {
   function games(pet) {
     const won = pet.day.date === today() ? pet.day.won : 0;
     return h`<h1>Mini games</h1><p>Won today: <b>${won} of ${P.DAILY_MAX} points</b>${won >= P.DAILY_MAX ? '. Play on for fun, more points tomorrow.' : ''}</p>
+      <p><a class="btn small" href="${link(ctx.me, 'scores')}">🏆 Game leaderboards</a></p>
       <div class="gamegrid">${Object.entries(P.GAMES).map(([id, g]) => h`<a class="card" href="${link(ctx.me, id)}" title="${g.what}"><span class="thumb t-${id}" aria-hidden="true">${sprite({ puzzle: 'paw', walk: 'tree', catch: 'drumstick', run: 'cone', memory: 'paw', school: 'star', frisbee: 'disc', bubbles: 'bee', dig: 'bone' }[id])}</span><b>${g.name}</b><span class="muted">${pet.best[id] ? `${id === 'puzzle' ? 'Level' : 'Best'} ${pet.best[id]}` : 'New'}</span></a>`)}</div>`;
+  }
+
+  function scores() {
+    return h`<h1>Game leaderboards</h1>${Object.entries(P.GAMES).map(([id, g]) => {
+      const board = P.gameBoard(ctx.db, id), shown = board.filter((r, i) => i < 5 || r.who === ctx.me); // top five, and you
+      return h`<div class="card"><div class="row between"><b>${g.icon} ${g.name}</b><a class="btn small" href="${link(ctx.me, id)}">Play</a></div>
+        ${shown.length ? shown.map((r) => h`<div class="row score ${r.who === ctx.me ? 'me' : ''}"><b class="rank">${['🥇', '🥈', '🥉'][r.rank - 1] || r.rank}</b><span class="grow">${r.who} <span class="muted">${r.dog}</span></span><b>${id === 'puzzle' ? `Level ${r.score}` : r.score}</b></div>`) : h`<p class="muted">No scores yet. Be the first.</p>`}</div>`;
+    })}`;
   }
 
   const medals = (pet) => h`<div class="medals">${P.petBadges(pet).map((b) => h`<div class="card center"><div class="medal t${b.tier}" aria-hidden="true">${b.icon}</div><b>${b.name}</b><div>${TIERS[b.tier]}</div><div class="muted">${b.next ? `${b.value} / ${b.next} ${b.what}` : `${b.value} ${b.what}`}</div></div>`)}</div>`;
@@ -135,8 +144,8 @@ export function petUI(ctx) {
     if (who !== ctx.me) return frame(`${who}'s dog`, pet ? h`${scene(pet)}${status(pet)}<h2>Dog badges</h2>${medals(pet)}` : h`<p>${who} has not adopted a virtual dog yet.</p>`, theirs);
     if (!pet) return frame('Virtual dog', adopt());
     if (P.GAMES[sub]) return frame(`${P.GAMES[sub].icon} ${P.GAMES[sub].name}`, h`<div id="game"></div>`, { back: link(who, 'games') });
-    const page = { games, shop, closet, look, badges: badgesPage }[sub];
-    return page ? frame('Virtual dog', page(pet), { nav: sub }) : frame(pet.name, h`${scene(pet, true)}<div id="care">${care()}</div>`, { nav: '' });
+    const page = { games, scores, shop, closet, look, badges: badgesPage }[sub];
+    return page ? frame('Virtual dog', page(pet), { nav: sub === 'scores' ? 'games' : sub }) : frame(pet.name, h`${scene(pet, true)}<div id="care">${care()}</div>`, { nav: '' });
   }
 
   // ---------- the living scene ----------

@@ -229,7 +229,7 @@ const views = {
   },
 
   leaders() {
-    return h`<h1>Leaderboard</h1>${L.leaderboard(db).map((r) => h`<a class="card row ${r.who === me ? 'mine' : ''}" href="#person/${encodeURIComponent(r.who)}"><b class="rank">${['🥇', '🥈', '🥉'][r.rank - 1] || r.rank}</b>${avatar({ name: r.who, photo: db.people?.[r.who]?.photo })}<span class="grow"><b>${r.who}</b><div class="muted">${r.badges} badge${r.badges === 1 ? '' : 's'}</div></span><b>${r.points} pts</b></a>`)}`;
+    return h`<h1>Leaderboard</h1><p><a class="btn" href="#pet/${encodeURIComponent(me)}/scores">🎮 Game leaderboards</a></p>${L.leaderboard(db).map((r) => h`<a class="card row ${r.who === me ? 'mine' : ''}" href="#person/${encodeURIComponent(r.who)}"><b class="rank">${['🥇', '🥈', '🥉'][r.rank - 1] || r.rank}</b>${avatar({ name: r.who, photo: db.people?.[r.who]?.photo })}<span class="grow"><b>${r.who}</b><div class="muted">${r.badges} badge${r.badges === 1 ? '' : 's'}</div></span><b>${r.points} pts</b></a>`)}`;
   },
   person(id) {
     const who = decodeURIComponent(id || ''), p = db.people?.[who] || {};

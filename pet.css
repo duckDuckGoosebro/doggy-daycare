@@ -217,4 +217,7 @@ body.petmode { overflow: hidden; }
 .g-puzzle ~ .pads { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; font-size: .85rem; }
 .g-puzzle ~ .pads button { padding-inline: 4px; }
 
+.score { padding: 4px 0; flex-wrap: nowrap; }
+.score.me { font-weight: 700; background: #ffe58a66; border-radius: 8px; }
+
 @media (prefers-reduced-motion: reduce) { .scene *, .arena *, .preview * { animation: none !important; } }

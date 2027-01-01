@@ -20,6 +20,8 @@ const credit = (dog, who, what) => (dog.history ||= []).unshift({ who, what, at:
 
 const same = (v) => JSON.stringify(Array.isArray(v) ? [...v].sort() : v);
 
+export const yardsOf = (dog) => dog.yards ?? (dog.yard ? [dog.yard] : []);
+
 export const day = (db, date) => db.days[date];
 
 // why a dog may not be put in a yard, or null if it may
@@ -228,7 +230,7 @@ const need = (db, date) => {
 export function saveDog(db, who, dog) {
   const name = dog.name.trim();
   if (!name) throw new Error('The dog needs a name');
-  if (dog.noSmalls && dog.yard === 'small') throw new Error(`${name} is marked "can't go into Smalls", so pick another best yard`);
+  if (dog.noSmalls && yardsOf(dog).includes('small')) throw new Error(`${name} is marked "can't go into Smalls", so untick Smalls`);
   const isNew = !db.dogs[dog.id];
   const old = db.dogs[dog.id] || { tips: [] };
   // friends / avoid are kept two-way
@@ -240,7 +242,7 @@ export function saveDog(db, who, dog) {
       if (!has && was) other[list] = other[list].filter((i) => i !== dog.id);
     }
   }
-  const changed = Object.keys(dog).filter((k) => k !== 'id' && same(k === 'name' ? name : dog[k]) !== same(old[k] ?? ''));
+  const changed = Object.keys(dog).filter((k) => k !== 'id' && same(k === 'name' ? name : dog[k]) !== same(old[k] ?? (Array.isArray(dog[k]) ? [] : '')));
   db.dogs[dog.id] = { ...old, ...dog, name, tips: old.tips };
   if (isNew) Object.assign(db.dogs[dog.id], { createdBy: who, createdAt: Date.now() });
   if (isNew || changed.length) credit(db.dogs[dog.id], who, isNew ? 'created the profile' : `changed ${changed.join(', ')}`);
@@ -332,7 +334,7 @@ export function friendship(db, a, b) {
 export function fit(db, date, dogId, yard) {
   const dog = db.dogs[dogId], why = [];
   let score = 0;
-  if (dog.yard === yard) { score += 30; why.push(`usually does best in ${YARDS[yard]}`); }
+  if (yardsOf(dog).includes(yard)) { score += 30; why.push(`usually does best in ${YARDS[yard]}`); }
   const wants = dog.size === 'small' || dog.shy ? 'small' : energyOf(dog) >= 4 ? 'middle' : 'top';
   if (wants === yard) { score += 15; why.push('size and energy match'); }
   if (dog.lays && yard === 'top') { score += 10; why.push('likes to lie down'); }

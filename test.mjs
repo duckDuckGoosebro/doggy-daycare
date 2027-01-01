@@ -111,6 +111,12 @@ L.checkIn(o, 'A', date, 'Q', 'middle');
 for (const to of ['top', 'small', 'middle']) { L.moveDog(o, 'A', date, 'Q', to, 'rotate'); assert.equal(o.days[date].dogs.Q, to); }
 assert.ok(o.days[date].open.includes('top'));
 
+const y = L.empty();
+assert.deepEqual(L.yardsOf(dog('old', { yard: 'top' })), ['top']);
+assert.throws(() => L.saveDog(y, 'A', dog('N', { noSmalls: true, yards: ['small', 'top'] })), /untick Smalls/);
+L.saveDog(y, 'A', dog('N', { yards: ['middle', 'top'] }));
+for (const yard of ['middle', 'top']) assert.match(L.fit(y, date, 'N', yard).why.join(), /does best/);
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

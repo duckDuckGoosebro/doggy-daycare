@@ -141,7 +141,7 @@ const views = {
 
   dogs() {
     return h`<h1>Dogs</h1><input type="search" id="find" placeholder="Search by name" aria-label="Search dogs by name">
-      ${dogs().length ? dogs().map((d) => h`<a class="card row" data-name="${d.name.toLowerCase()}" href="#dog/${d.id}">${avatar(d)}<span class="grow"><b>${d.name}</b><div class="muted">${[d.breed, d.yard && L.YARDS[d.yard]].filter(Boolean).join(' · ')}</div>${marks(d)}${d.createdBy ? h`<div class="muted">Created by ${d.createdBy}</div>` : ''}</span></a>`)
+      ${dogs().length ? dogs().map((d) => h`<a class="card row" data-name="${d.name.toLowerCase()}" href="#dog/${d.id}">${avatar(d)}<span class="grow"><b>${d.name}</b><div class="muted">${[d.breed, L.yardsOf(d).map((y) => L.YARDS[y]).join(', ')].filter(Boolean).join(' · ')}</div>${marks(d)}${d.createdBy ? h`<div class="muted">Created by ${d.createdBy}</div>` : ''}</span></a>`)
         : h`<p>No dogs yet.</p>`}
       <a class="big" href="#new">${icon.add}Create new dog</a>`;
   },
@@ -193,7 +193,7 @@ const views = {
     const meters = dogs().map((o) => [o, o.id === id ? null : L.friendship(db, id, o.id)]).filter(([, f]) => f !== null).sort((a, b) => b[1] - a[1]);
     return h`<div class="row">${avatar(d, 'large')}<div class="grow"><h1>${d.name}</h1><div class="muted">${[d.breed, d.age, d.size === 'small' ? 'Small' : d.size === 'large' ? 'Large' : 'Medium'].filter(Boolean).join(' · ')}</div></div></div>
       ${d.createdBy ? h`<p>Created by <b>${person(d.createdBy)}</b> <span class="muted">${when(d.createdAt)}</span>${helpers.length ? h`<br>Added to by ${helpers.map((w, i) => h`${i ? ', ' : ''}<b>${person(w)}</b>`)}` : ''}</p>` : ''}
-      <p><span class="tag">Energy ${L.energyOf(d)}/5</span>${d.yard ? h`<span class="tag">Best in ${L.YARDS[d.yard]}</span>` : ''}${d.shy ? h`<span class="tag">Shy</span>` : ''}${d.noSmalls ? h`<span class="tag warn">Can't go into Smalls</span>` : ''}${d.lays ? h`<span class="tag">Likes to lie down</span>` : ''}</p>
+      <p><span class="tag">Energy ${L.energyOf(d)}/5</span>${L.yardsOf(d).map((y) => h`<span class="tag">Does well in ${L.YARDS[y]}</span>`)}${d.shy ? h`<span class="tag">Shy</span>` : ''}${d.noSmalls ? h`<span class="tag warn">Can't go into Smalls</span>` : ''}${d.lays ? h`<span class="tag">Likes to lie down</span>` : ''}</p>
       <div class="card">${d.allergies ? h`<p class="warn">Allergies: ${d.allergies}</p>` : h`<p>No allergies listed</p>`}${d.tricks ? h`<p><b>Tricks:</b> ${d.tricks}</p>` : ''}${d.notes ? h`<p><b>Notes:</b> ${d.notes}</p>` : ''}</div>
       <a class="btn" href="#edit/${id}">Edit profile</a>
       <h2>Energy: ${L.energyOf(d)}/5</h2><p class="muted">How are they with you? Most votes wins.</p>
@@ -301,7 +301,7 @@ function dogForm(d) {
     ${text('breed', 'Breed')}${text('age', 'Age')}
     <label for="size">Size</label><select id="size" name="size">${options([['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], v.size)}</select>
     <label for="energy">Energy</label><select id="energy" name="energy">${options([[1, '1 - very mellow'], [2, '2 - relaxed'], [3, '3 - balanced'], [4, '4 - excitable'], [5, '5 - wild']], v.energy)}</select>
-    <label for="yard">Does best in</label><select id="yard" name="yard">${options([['', 'Not sure yet'], ...Object.entries(L.YARDS)], v.yard)}</select>
+    <label>Does well in (tick all that fit)</label><div class="picks">${Object.entries(L.YARDS).map(([y, label]) => h`<label class="check"><input type="checkbox" name="yards" value="${y}" ${L.yardsOf(v).includes(y) ? 'checked' : ''}>${label}</label>`)}</div>
     <label class="check"><input type="checkbox" name="shy" ${v.shy ? 'checked' : ''}>Super shy, puppy or senior</label>
     <label class="check"><input type="checkbox" name="noSmalls" ${v.noSmalls ? 'checked' : ''}>Can't go into Smalls</label>
     <label class="check"><input type="checkbox" name="lays" ${v.lays ? 'checked' : ''}>Likes to lie down</label>
@@ -508,7 +508,8 @@ const forms = {
   async dog(f, form) {
     const id = form.dataset.dog, photo = await prepare(f.get('file'));
     const dog = { id, friends: f.getAll('friends'), avoid: f.getAll('avoid'), shy: f.has('shy'), lays: f.has('lays'), noSmalls: f.has('noSmalls'), energy: Number(f.get('energy')) };
-    for (const k of ['name', 'breed', 'age', 'size', 'yard', 'allergies', 'tricks', 'notes']) dog[k] = f.get(k).trim();
+    dog.yards = f.getAll('yards');
+    for (const k of ['name', 'breed', 'age', 'size', 'allergies', 'tricks', 'notes']) dog[k] = f.get(k).trim();
     if (photo) dog.photo = photo;
     if (dog.friends.some((x) => dog.avoid.includes(x))) throw new Error('A dog cannot be both a friend and kept apart');
     if (await save((x) => L.saveDog(x, me, dog), `save ${dog.name}`)) location.hash = `dog/${id}`;

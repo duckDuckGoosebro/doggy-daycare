@@ -90,6 +90,7 @@ const views = {
       <a class="big" href="#new">${icon.add}Create new dog</a>
       <a class="big" href="#dogs">${icon.view}View dogs</a>
       ${dogville}
+      <a class="big" href="#calendar">Calendar</a>
       <a class="big" href="#training">Employee training</a>
       <a class="big" href="#person/${encodeURIComponent(me)}">My profile</a>
       <p class="center muted">Signed in as <b>${me}</b>${store.demo ? ' (demo: saves on this phone only)' : ''} · <a href="#" data-act="logout">Log out</a></p>`;
@@ -116,7 +117,8 @@ const views = {
           ${here.map((x) => {
             const clash = here.filter((o) => (L.friendship(db, x.id, o.id) ?? 100) < 40 && o.id !== x.id);
             return h`<div class="row">${avatar(x)}<a class="grow" href="#dog/${x.id}"><b>${x.name}</b><div>${marks(x)}</div>${x.allergies ? h`<div class="warn">Allergy: ${x.allergies}</div>` : ''}${x.lays ? h`<div class="muted">Likes to lie down</div>` : ''}${clash.length ? h`<div class="warn">⚠ With ${clash.map((c) => c.name).join(', ')}</div>` : ''}</a>
-              <button class="small" data-act="move" data-dog="${x.id}">Move</button></div>`;
+              <button class="small" data-act="move" data-dog="${x.id}">Move</button>
+              ${out1(d, x.id)}</div>`;
           })}
         </section>`;
       })}
@@ -129,6 +131,7 @@ const views = {
   },
 
   recap: (date) => recapView(date || L.today()),
+  calendar: (arg) => calendarView(arg),
 
   dogs() {
     return h`<h1>Dogs</h1><input type="search" id="find" placeholder="Search by name" aria-label="Search dogs by name">
@@ -141,6 +144,7 @@ const views = {
     const who = decodeURIComponent(id || ''), p = db.people?.[who] || {};
     const line = (label, value) => value ? h`<p><b>${label}:</b> ${value}</p>` : '';
     return h`<div class="row">${avatar({ name: who || '?', photo: p.photo }, 'large')}<div class="grow"><h1>${who}</h1><div class="muted">${p.pronouns}</div></div></div>
+      ${(() => { const given = L.timeouts(db).filter((t) => t.by === who); return given.length ? h`<p><b>Time outs given:</b> ${given.length} (${tallyBy(given, 'dog').map(([id, n]) => h`<a class="tag" href="#dog/${id}">${name(id)} ${n}×</a>`)})</p>` : ''; })()}
       <div class="card">${p.bio || p.pets || p.favorite ? h`${line('Bio', p.bio)}${line('My pets', p.pets)}${line('Favorite thing at work', p.favorite)}` : h`<p class="muted">Nothing here yet.</p>`}</div>
       ${who === me ? h`<h2>Edit my profile</h2><form data-form="profile">
         <label for="pic">Profile picture</label><input id="pic" type="file" name="file" accept="image/*">
@@ -186,6 +190,7 @@ const views = {
       <p><span class="tag">Energy ${d.energy}/5</span>${d.yard ? h`<span class="tag">Best in ${L.YARDS[d.yard]}</span>` : ''}${d.shy ? h`<span class="tag">Shy</span>` : ''}${d.noSmalls ? h`<span class="tag warn">Can't go into Smalls</span>` : ''}${d.lays ? h`<span class="tag">Likes to lie down</span>` : ''}</p>
       <div class="card">${d.allergies ? h`<p class="warn">Allergies: ${d.allergies}</p>` : h`<p>No allergies listed</p>`}${d.tricks ? h`<p><b>Tricks:</b> ${d.tricks}</p>` : ''}${d.notes ? h`<p><b>Notes:</b> ${d.notes}</p>` : ''}</div>
       <a class="btn" href="#edit/${id}">Edit profile</a>
+      ${dogHistory(id)}
       <h2>Friends</h2><p>${d.friends.length ? d.friends.map((f) => dogTag(f)) : h`<span class="muted">None listed</span>`}</p>
       ${d.avoid.length ? h`<h2>Keep apart</h2><p>${d.avoid.map((f) => dogTag(f, 'warn'))}</p>` : ''}
       <h2>Friendship meter</h2>${meters.length ? meters.map(([o, f]) => h`<div class="card"><div class="row between"><a href="#dog/${o.id}"><b>${o.name}</b></a><span>${f}%</span></div><meter min="0" max="100" low="40" high="60" optimum="100" value="${f}">${f}%</meter></div>`) : h`<p class="muted">No notes yet.</p>`}
@@ -217,6 +222,7 @@ const views = {
 
 const status = (t, v) => !v ? 'Not opened' : [t.media?.type.startsWith('video') ? (v.done ? 'Watched the full video' : `Stopped at ${v.pct}% watched`) : 'Opened', v.ack ? 'acknowledged ' + when(v.ack) : 'not acknowledged'].join(' · ');
 
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dayName = (date) => new Date(date + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 const pastDays = (skip) => {
   const dates = Object.keys(db.days).filter((x) => x !== skip && x !== L.today()).sort().reverse().slice(0, 30);
@@ -233,10 +239,45 @@ function recapView(date) {
     <h2>Dogs</h2><p>${r.dogs.length ? r.dogs.map((id) => dogTag(id)) : h`<span class="muted">No dogs checked in.</span>`}</p>
     <h2>Moves</h2>${r.moves.length ? r.moves.map((m) => h`<div class="card">${dogTag(m.dog)} ${L.YARDS[m.from]} → ${m.to === 'home' ? 'home' : L.YARDS[m.to]}${m.causes.length ? h`<div>Because of ${m.causes.map((id) => dogTag(id))}</div>` : ''}<div>"${m.why}"</div><div class="muted">${person(m.who)} · ${when(m.at)}</div></div>`) : h`<p class="muted">No moves.</p>`}
     ${r.pairs.length ? h`<h2>Got along</h2>${r.pairs.map((p) => h`<div class="card ${p.good ? '' : 'warn'}">${name(p.ids[0])} and ${name(p.ids[1])} ${p.good ? 'got along' : 'did not get along'} <span class="muted">(${p.who})</span></div>`)}` : ''}
+    <h2>Time outs (${r.timeouts.length})</h2>${r.timeouts.length ? r.timeouts.map((t) => timeoutCard(t, true)) : h`<p class="muted">None.</p>`}
     <h2>Notes about dogs</h2>${r.notes.length ? r.notes.map((c) => noteCard(c, true)) : h`<p class="muted">No notes yet.</p>`}
     <button class="big" data-act="note" data-date="${date}">Add a note about a dog</button>
     ${date === L.today() && d.ended ? h`<button class="big" data-act="reopen">Reopen the day</button>` : ''}
     ${pastDays(date)}`;
+}
+
+const out1 = (d, id) => {
+  const t = L.inTimeout(d, id);
+  return t ? h`<button class="small primary" data-act="letout" data-dog="${id}">Let out · in <span data-since="${t.at}">${L.duration(Date.now() - t.at)}</span></button>` : h`<button class="small" data-act="timeout" data-dog="${id}">Time out</button>`;
+};
+const timeoutCard = (t, showDog) => h`<div class="card">${showDog ? h`${dogTag(t.dog)} ` : ''}<b>${t.date ? dayName(t.date) + ' · ' : ''}${clock(t.at)}${t.out ? ` to ${clock(t.out)} (${L.duration(t.out - t.at)})` : ' · still in'}</b>
+  <div>"${t.why}"${t.causes.length ? h` because of ${t.causes.map((id) => dogTag(id))}` : ''}</div><div class="muted">Put in by ${person(t.by)}${t.outBy ? h` · let out by ${person(t.outBy)}` : ''}</div></div>`;
+const tallyBy = (list, key) => Object.entries(list.reduce((n, x) => ((n[x[key]] = (n[x[key]] || 0) + 1), n), {})).sort((a, b) => b[1] - a[1]);
+
+function dogHistory(id) {
+  const outs = L.timeouts(db).filter((t) => t.dog === id), fitness = L.learned(db);
+  const mates = Object.entries(fitness.mates[id] || {}).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const days = Object.keys(db.days).filter((date) => L.dayReport(db, date, id).stays.length).sort().reverse();
+  return h`<h2>Group fit</h2>${Object.entries(fitness.yards[id] || {}).map(([y, n]) => h`<p><b>${L.YARDS[y]}:</b> ${n.good} all-day fit${n.good === 1 ? '' : 's'}, <span class="${n.rough ? 'warn' : ''}">${n.rough} rough</span></p>`)}
+    ${mates.length ? h`<p>Good days with: ${mates.map(([m, n]) => h`<a class="tag" href="#dog/${m}">${name(m)} ${n}×</a>`)}</p>` : h`<p class="muted">The app learns this after finished days.</p>`}
+    <h2>Time outs (${outs.length})</h2>${outs.length ? h`<p>Total time ${L.duration(outs.reduce((s, t) => s + (t.out ?? Date.now()) - t.at, 0))}. By person: ${tallyBy(outs, 'by').map(([w, n]) => h`<span class="tag">${w} ${n}×</span>`)}</p>${outs.slice(0, 20).map((t) => timeoutCard(t))}` : h`<p class="muted">Never.</p>`}
+    <h2>Calendar</h2><p>${days.length ? days.slice(0, 60).map((date) => h`<a class="tag ${L.dayReport(db, date, id).rough ? 'warn' : ''}" href="#calendar/${date}">${dayName(date)}</a>`) : h`<span class="muted">No days yet.</span>`}</p>`;
+}
+
+function calendarView(arg) {
+  const selected = arg?.length === 10 ? arg : null, month = (arg || L.today()).slice(0, 7), [y, m] = month.split('-').map(Number);
+  const shift = (k) => L.today(new Date(y, m - 1 + k, 1)).slice(0, 7), blanks = new Date(y, m - 1, 1).getDay();
+  const cells = Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
+  const present = selected && db.days[selected] ? L.recap(db, selected).dogs.sort((a, b) => name(a).localeCompare(name(b))) : [];
+  return h`<h1>Calendar</h1><div class="row between"><a class="btn" href="#calendar/${shift(-1)}" aria-label="Previous month">‹</a><b>${new Date(y, m - 1, 1).toLocaleDateString([], { month: 'long', year: 'numeric' })}</b><a class="btn" href="#calendar/${shift(1)}" aria-label="Next month">›</a></div>
+    <div class="cal">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((w) => h`<span class="muted">${w}</span>`)}${Array.from({ length: blanks }, () => h`<span></span>`)}
+      ${cells.map((date) => h`<a class="${db.days[date] ? 'has' : ''} ${date === selected ? 'sel' : ''}" href="#calendar/${date}" aria-label="${dayName(date)}">${Number(date.slice(8))}</a>`)}</div>
+    ${!selected ? h`<p class="muted">Tap a highlighted day.</p>` : !db.days[selected] ? h`<p>Nothing recorded on ${dayName(selected)}.</p>` : h`<h2>${dayName(selected)}</h2><a class="btn" href="#recap/${selected}">Full recap</a>
+      ${present.map((id) => { const r = L.dayReport(db, selected, id); return h`<div class="card"><a href="#dog/${id}"><b>${name(id)}</b></a>
+        ${r.done ? h`<span class="tag ${r.rough ? 'warn' : ''}">${r.rough ? 'Rough day' : 'Good fit all day'}</span>` : ''}
+        <div>${r.stays.map((s) => h`<span class="tag">${L.YARDS[s.yard]} ${clock(s.from)}${s.to ? ' – ' + clock(s.to) : ''}</span>`)}</div>
+        <div class="muted">With: ${r.mates.length ? r.mates.map(name).join(', ') : 'no one'}</div>
+        ${r.moves.length || r.timeouts.length ? h`<div class="warn">Moved ${r.moves.length}× · time out ${r.timeouts.length}×</div>` : ''}</div>`; })}`}`;
 }
 
 const photoCard = (p) => h`<div class="card">${media(p.media)}<p>${p.caption}</p><p>${p.dogs.map((x) => dogTag(x))}</p><div class="muted">Uploaded by <b>${person(p.by)}</b> · ${when(p.at)}</div></div>`;
@@ -307,7 +348,7 @@ function render() {
   if (!me) return loginScreen();
   const key = views[view] ? view : 'home';
   bar.hidden = key === 'home';
-  bar.innerHTML = h`<nav>${[['', 'Menu'], ['day', 'Day'], ['dogs', 'Dogs'], ['photos', 'Photos'], ['training', 'Training'], ['updates', 'Updates']].map(([k, label]) => h`<a href="#${k}" class="${k === key ? 'on' : ''}">${label}</a>`)}</nav>`;
+  bar.innerHTML = h`<nav>${[['', 'Menu'], ['day', 'Day'], ['dogs', 'Dogs'], ['calendar', 'Calendar'], ['photos', 'Photos'], ['training', 'Training'], ['updates', 'Updates']].map(([k, label]) => h`<a href="#${k}" class="${k === key ? 'on' : ''}">${label}</a>`)}</nav>`;
   const old = new Map([...app.querySelectorAll('video[data-media]')].map((v) => [v.dataset.media, v]));
   app.innerHTML = views[key](id);
   for (const v of app.querySelectorAll('video[data-media]')) old.get(v.dataset.media) && v.replaceWith(old.get(v.dataset.media)); // keep the viewer's place
@@ -383,6 +424,14 @@ const actions = {
       (f) => [(x) => L.ratePair(x, me, L.today(), f.get('a'), f.get('b'), !!f.get('good')), 'friendship note']);
   },
   close: () => sheet.close(),
+  timeout(b) {
+    const id = b.dataset.dog, date = L.today(), d = L.day(db, date);
+    const others = dogs().filter((x) => x.id !== id && d.dogs[x.id] === d.dogs[id]);
+    ask(`Time out for ${name(id)}`, h`<label for="why">Why? (required)</label><textarea id="why" name="why" rows="3" required></textarea>
+      ${others.length ? h`<label>Because of another dog? (optional)</label><div class="picks">${others.map((x) => h`<label class="check"><input type="checkbox" name="cause" value="${x.id}">${x.name}</label>`)}</div>` : ''}`,
+      (f) => [(x) => L.timeoutStart(x, me, date, id, f.get('why'), f.getAll('cause')), 'time out']);
+  },
+  async letout(b) { await save((x) => L.timeoutEnd(x, me, L.today(), b.dataset.dog), 'end time out'); render(); },
   end() { const date = L.today(); ask('End the day?', h`<p>Everyone will see the recap. You can reopen the day if this was a mistake.</p>`, () => [(x) => L.endDay(x, me, date), 'end day']); },
   reopen: async () => { await save((x) => L.reopenDay(x, me, L.today()), 'reopen day'); render(); },
   note(b) {
@@ -513,6 +562,7 @@ for (const type of ['play', 'pause', 'ended', 'timeupdate']) {
 document.addEventListener('visibilitychange', () => document.hidden && reportAll()); // clicked off
 addEventListener('hashchange', () => { reportAll(); sheet.close(); scrollTo(0, 0); render(); });
 document.addEventListener('visibilitychange', sync);
+setInterval(() => app.querySelectorAll('[data-since]').forEach((e) => (e.textContent = L.duration(Date.now() - e.dataset.since))), 15000);
 addEventListener('online', sync);
 
 (async () => {

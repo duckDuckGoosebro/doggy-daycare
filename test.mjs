@@ -74,6 +74,23 @@ assert.deepEqual([r.dogs.length, r.wentHome, r.yardMoves, r.notes.length], [4, 1
 L.reopenDay(m, 'Jo', date);
 L.checkIn(m, 'A', date, 'Brody', 'middle');
 
+const g = L.empty(), past = '2020-05-01';
+for (const id of ['A1', 'B1', 'H1']) L.saveDog(g, 'A', dog(id));
+L.startDay(g, 'A', past);
+for (const id of ['A1', 'B1', 'H1']) L.checkIn(g, 'A', past, id, 'middle');
+assert.throws(() => L.timeoutStart(g, 'Jo', past, 'H1', ' '), /why/i);
+L.timeoutStart(g, 'Jo', past, 'H1', 'humping');
+L.timeoutEnd(g, 'Al', past, 'H1');
+L.endDay(g, 'Jo', past);
+assert.deepEqual(L.timeouts(g).map((t) => [t.by, t.outBy, t.why]), [['Jo', 'Al', 'humping']]);
+assert.deepEqual(L.dayReport(g, past, 'A1').mates.sort(), ['B1', 'H1']);
+assert.equal(L.learned(g).mates.A1.B1, 1); // both stayed all day
+assert.equal(L.learned(g).mates.A1.H1, undefined);
+assert.deepEqual(L.learned(g).yards.H1.middle, { good: 0, rough: 1 });
+assert.ok(L.friendship(g, 'A1', 'B1') > 50);
+assert.ok(L.fit(g, '2020-05-02', 'A1', 'middle').score > L.fit(g, '2020-05-02', 'H1', 'middle').score);
+assert.equal(L.duration(65 * 60000), '1 h 5 min');
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

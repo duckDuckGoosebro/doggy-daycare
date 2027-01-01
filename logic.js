@@ -58,6 +58,7 @@ export function checkIn(db, who, date, dogId, yard) {
   if (no) throw new Error(no);
   d.dogs[dogId] = yard;
   (d.seen ||= {})[dogId] = true;
+  enter(d, dogId, yard);
   credit(dog, who, `checked them into ${YARDS[yard]}`);
   log(db, who, `checked ${dog.name} into ${YARDS[yard]}`, [dogId]);
 }
@@ -72,6 +73,9 @@ export function moveDog(db, who, date, dogId, to, reason, causes = [], clash = f
   (d.seen ||= {})[dogId] = true;
   if (to === 'home') delete d.dogs[dogId];
   else d.dogs[dogId] = to;
+  exit(d, dogId);
+  if (to !== 'home') enter(d, dogId, to);
+  else if (inTimeout(d, dogId)) release(inTimeout(d, dogId), who);
   const others = causes.filter((id) => id !== dogId && db.dogs[id]);
   const move = `from ${YARDS[from]} to ${to === 'home' ? 'home' : YARDS[to]}`;
   const why = `${others.length ? ` because of ${others.map((id) => db.dogs[id].name).join(', ')}` : ''}: "${reason.trim()}"`;
@@ -82,17 +86,82 @@ export function moveDog(db, who, date, dogId, to, reason, causes = [], clash = f
   if (clash) for (const id of others) ratePair(db, who, date, dogId, id, false);
 }
 
+// who was in which yard, and when: the base for the calendar and for learning good groups
+const enter = (d, dog, yard) => (d.stays ||= []).push({ dog, yard, from: Date.now() });
+const exit = (d, dog) => (d.stays || []).forEach((s) => { if (s.dog === dog && !s.to) s.to = Date.now(); });
+
+export const inTimeout = (d, dogId) => (d?.timeouts || []).find((t) => t.dog === dogId && !t.out);
+const release = (t, who) => { t.out = Date.now(); t.outBy = who; };
+
+export function timeoutStart(db, who, date, dogId, why, causes = []) {
+  const d = need(db, date), dog = db.dogs[dogId];
+  if (!why?.trim()) throw new Error('Say why they are going in time out');
+  if (!d.dogs[dogId]) throw new Error(`${dog.name} is not checked in`);
+  if (inTimeout(d, dogId)) return;
+  const others = causes.filter((id) => id !== dogId && db.dogs[id]);
+  (d.timeouts ||= []).push({ id: uid(), dog: dogId, yard: d.dogs[dogId], by: who, why: why.trim(), causes: others, at: Date.now() });
+  const text = `${others.length ? ` because of ${others.map((id) => db.dogs[id].name).join(', ')}` : ''}: "${why.trim()}"`;
+  credit(dog, who, `put them in time out${text}`);
+  log(db, who, `put ${dog.name} in time out${text}`, [dogId, ...others]);
+}
+
+export function timeoutEnd(db, who, date, dogId) {
+  const d = need(db, date), t = inTimeout(d, dogId);
+  if (!t) return;
+  release(t, who);
+  credit(db.dogs[dogId], who, 'let them out of time out');
+  log(db, who, `let ${db.dogs[dogId].name} out of time out after ${duration(t.out - t.at)}`, [dogId]);
+}
+
+export const duration = (ms) => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+
+export const timeouts = (db) => Object.entries(db.days).flatMap(([date, d]) => (d.timeouts || []).map((t) => ({ ...t, date }))).sort((a, b) => b.at - a.at);
+
+export function dayReport(db, date, dogId) {
+  const d = db.days[date] || {}, mine = (d.stays || []).filter((s) => s.dog === dogId);
+  const end = (s) => s.to ?? Infinity, mates = new Set();
+  for (const a of mine) for (const b of d.stays) if (b.dog !== dogId && b.yard === a.yard && a.from <= end(b) && b.from <= end(a)) mates.add(b.dog);
+  const moves = (d.moves || []).filter((m) => m.dog === dogId && m.to !== 'home'), outs = (d.timeouts || []).filter((t) => t.dog === dogId);
+  return { stays: mine, mates: [...mates].filter((id) => db.dogs[id]), moves, timeouts: outs, rough: moves.length + outs.length > 0, done: !!d.ended || date < today() };
+}
+
+// learned from finished days: a day with no moves and no time outs is a good fit with that group
+const cache = new WeakMap();
+export function learned(db) {
+  const stamp = `${db.events[0]?.id} ${today()}`, hit = cache.get(db);
+  if (hit?.stamp === stamp) return hit;
+  const yards = {}, mates = {};
+  for (const [date, d] of Object.entries(db.days)) {
+    const reports = new Map([...new Set((d.stays || []).map((s) => s.dog))].filter((id) => db.dogs[id]).map((id) => [id, dayReport(db, date, id)]));
+    for (const [id, r] of reports) {
+      if (!r.done) continue;
+      const tally = (yard, key) => (((yards[id] ||= {})[yard] ||= { good: 0, rough: 0 })[key]++);
+      if (r.rough) for (const yard of new Set([...r.moves.map((m) => m.from), ...r.timeouts.map((t) => t.yard)])) tally(yard, 'rough');
+      else {
+        for (const yard of new Set(r.stays.map((s) => s.yard))) tally(yard, 'good');
+        for (const other of r.mates) if (reports.get(other) && !reports.get(other).rough) ((mates[id] ||= {})[other] = (mates[id][other] || 0) + 1);
+      }
+    }
+  }
+  const result = { stamp, yards, mates };
+  cache.set(db, result);
+  return result;
+}
+
 export function endDay(db, who, date) {
   const d = db.days[date];
   if (!d) throw new Error('Start the day first');
   if (d.ended) return;
   d.ended = { by: who, at: Date.now() };
+  for (const id of Object.keys(d.dogs)) exit(d, id);
+  for (const t of d.timeouts || []) if (!t.out) release(t, who);
   log(db, who, 'ended the day');
 }
 
 export function reopenDay(db, who, date) {
   if (!db.days[date]?.ended) return;
   delete db.days[date].ended;
+  for (const [id, yard] of Object.entries(db.days[date].dogs)) enter(db.days[date], id, yard);
   log(db, who, 'reopened the day');
 }
 
@@ -110,6 +179,7 @@ export function recap(db, date) {
     dogs: Object.keys({ ...d.seen, ...d.dogs }).filter((id) => db.dogs[id]),
     staff: Object.keys({ ...d.worked, ...d.staff }),
     moves,
+    timeouts: d.timeouts || [],
     moved: new Set(yardMoves.map((m) => m.dog)).size,
     yardMoves: yardMoves.length,
     wentHome: moves.length - yardMoves.length,
@@ -221,10 +291,11 @@ export function ratePair(db, who, date, a, b, good) {
 export function friendship(db, a, b) {
   const p = db.pairs[pairKey(a, b)];
   const listed = db.dogs[a]?.friends.includes(b), avoid = db.dogs[a]?.avoid.includes(b);
-  if (!p && !listed && !avoid) return null;
+  const together = learned(db).mates[a]?.[b] || 0;
+  if (!p && !listed && !avoid && !together) return null;
   const base = avoid ? 10 : listed ? 80 : 50;
-  const n = p ? p.good + p.bad : 0;
-  return n ? Math.round((base * 2 + 100 * p.good) / (2 + n)) : base; // the listing counts as two notes
+  const good = (p?.good || 0) + together, n = good + (p?.bad || 0);
+  return n ? Math.round((base * 2 + 100 * good) / (2 + n)) : base; // the listing counts as two notes
 }
 
 export function fit(db, date, dogId, yard) {
@@ -234,6 +305,12 @@ export function fit(db, date, dogId, yard) {
   const wants = dog.size === 'small' || dog.shy ? 'small' : dog.energy >= 4 ? 'middle' : 'top';
   if (wants === yard) { score += 15; why.push('size and energy match'); }
   if (dog.lays && yard === 'top') { score += 10; why.push('likes to lie down'); }
+  const past = learned(db).yards[dogId]?.[yard];
+  if (past) {
+    score += (20 * (past.good - past.rough)) / (past.good + past.rough);
+    if (past.good) why.push(`stayed all day in ${YARDS[yard]} ${past.good}×`);
+    if (past.rough) why.push(`⚠ rough days in ${YARDS[yard]}: ${past.rough}`);
+  }
   for (const [id, y] of Object.entries(day(db, date)?.dogs || {})) {
     if (id === dogId || y !== yard) continue;
     const f = friendship(db, dogId, id);

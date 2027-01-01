@@ -12,10 +12,10 @@ export const yardScreen = () => h`<div class="yards"><canvas id="yards3d" role="
   <div class="ynav" role="group" aria-label="Choose a yard">${[['', 'All yards'], ...Object.entries(YARDS)].map(([y, label]) => h`<button type="button" data-view="${y}" aria-pressed="${!y}"><b>${label}</b><span></span></button>`)}</div></div>`;
 
 // ---------- the world: boxes, one flat color a side ----------
-// where each yard stands: [x, height, z]. A wide screen has Top on the hill behind the other two, a tall one has them in a row up the hill
-const PLACES = { wide: { small: [-8.6, 0, 6.4], middle: [8.6, 0.8, 6.4], top: [0, 2.6, -6.6] }, tall: { small: [0, 0, 12.6], middle: [0, 1.5, 0], top: [0, 3, -12.6] } };
+// where each yard stands: [x, height, z], in a row up the hill on every screen
+const places = { small: [0, 0, 12.6], middle: [0, 1.5, 0], top: [0, 3, -12.6] };
 const LOOKS = { small: { grass: ['#8ccf63', '#82c55a'], trim: '#f07f9a', wall: '#d9a06a' }, middle: { grass: ['#74c05a', '#6ab552'], trim: '#4f9be0', wall: '#c08a58' }, top: { grass: ['#62b05a', '#59a552'], trim: '#f3b53f', wall: '#a87a52' } };
-function buildWorld(places) {
+function buildWorld() {
   const out = [], shade = { up: 1, front: 0.84, side: 0.7, back: 0.6 };
   const quad = (a, b, c, d, color, k) => { const col = rgb(color).map((v) => v * k); for (const p of [a, b, c, a, c, d]) out.push(...p, ...col); };
   const box = (x, y, z, w, hgt, d, color, top = color) => { // x, z: middle. y: underside
@@ -123,7 +123,7 @@ export function mountYards(root, read) {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
   if (!gl) { feed.textContent = 'This device cannot show the 3D view'; return; }
   const workers = Array.from({ length: clamp((navigator.hardwareConcurrency || 2) - 2, 1, 3) }, () => new Worker(new URL('./yard-worker.js', import.meta.url), { type: 'module' })), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let world, card, mesh, count, quad, grass, cardShape, pics, asked, sent = false, places, shape = '', view = '', cam, turn = 0, tilt = 0, zoom = 1, last = 0, nextRead = 0, nextFeed = 0, lock, specs = new Map(), busy = 0, jobs = 0, newcomers = false, ease = null;
+  let world, card, mesh, count, quad, grass, cardShape, pics, asked, sent = false, view = '', cam, turn = 0, tilt = 0, zoom = 1, last = 0, nextRead = 0, nextFeed = 0, lock, specs = new Map(), busy = 0, jobs = 0, newcomers = false, ease = null;
 
   const picture = (w, hgt, data, mips = true) => {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
@@ -136,11 +136,12 @@ export function mountYards(root, read) {
   const draw = (w, hgt, paint) => { const c = Object.assign(document.createElement('canvas'), { width: w, height: hgt }), x = c.getContext('2d'); paint(x); return picture(w, hgt, c); };
   let blob, ball, signs;
   function setup() { // also after the browser took the graphics away
-    world = program(gl, WORLD); card = program(gl, CARD); pics = new Map(); asked = new Set(); busy = 0; shape = '';
+    world = program(gl, WORLD); card = program(gl, CARD); pics = new Map(); asked = new Set(); busy = 0;
     grass = gl.createVertexArray(); mesh = gl.createBuffer(); cardShape = gl.createVertexArray(); quad = gl.createBuffer();
     gl.bindVertexArray(cardShape); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     const q = gl.getAttribLocation(card.p, 'q'); gl.enableVertexAttribArray(q); gl.vertexAttribPointer(q, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(grass); gl.bindBuffer(gl.ARRAY_BUFFER, mesh);
+    const data = buildWorld(); count = data.length / 6; gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     for (const [name, at] of [['p', 0], ['c', 12]]) { const a = gl.getAttribLocation(world.p, name); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 24, at); }
     gl.enable(gl.DEPTH_TEST); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     blob = draw(32, 32, (x) => { x.beginPath(); x.arc(16, 16, 15, 0, 7); x.fill(); });
@@ -208,10 +209,9 @@ export function mountYards(root, read) {
     if (now > nextFeed && dogs.length) { const near = dogs.filter((d) => !view || d.yard === view), busyOnes = near.filter((d) => !['idle', 'sleep', 'nap', 'stroll'].includes(d.doing)), from = busyOnes.length && Math.random() < 0.8 ? busyOnes : near; if (from.length) feed.textContent = says(from[floor(Math.random() * from.length)]); nextFeed = now + 4000; }
 
     // the camera drifts a little, and a yard that is wider than the screen is swept from side to side
-    const dpr = min(devicePixelRatio || 1, 2), cw = canvas.clientWidth, ch = canvas.clientHeight, aspect = cw / ch, kind = aspect > 1.1 ? 'wide' : 'tall';
+    const dpr = min(devicePixelRatio || 1, 2), cw = canvas.clientWidth, ch = canvas.clientHeight, aspect = cw / ch;
     if (canvas.width !== round(cw * dpr) || canvas.height !== round(ch * dpr)) { canvas.width = round(cw * dpr); canvas.height = round(ch * dpr); }
-    if (shape !== kind) { shape = kind; places = PLACES[kind]; const data = buildWorld(places); count = data.length / 6; gl.bindBuffer(gl.ARRAY_BUFFER, mesh); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); }
-    const drift = calm ? 0 : sin(now / 11000), sweep = view && kind === 'tall', yaw = turn + drift * 0.1, pitch = clamp(0.62 + tilt, 0.2, 1.3), goal = fit(places, view ? [view] : Object.keys(places), 0, 0.62, aspect, sweep ? 2 : 0.97);
+    const drift = calm ? 0 : sin(now / 11000), sweep = view && aspect <= 1.1, yaw = turn + drift * 0.1, pitch = clamp(0.62 + tilt, 0.2, 1.3), goal = fit(places, view ? [view] : Object.keys(places), 0, 0.62, aspect, sweep ? 2 : 0.97);
     let { mid, far } = goal; far /= zoom; if (sweep) mid = [mid[0] + sin(now / 9000) * (calm ? 0 : 3.8), mid[1], mid[2]];
     if (ease) { ease.t = min(1, ease.t + dt * 1.4); const k = ease.t * ease.t * (3 - 2 * ease.t); mid = mid.map((v, i) => mix(ease.mid[i], v, k)); far = mix(ease.far, far, k); if (ease.t === 1) ease = null; }
     if (!ease) cam = { mid, far };

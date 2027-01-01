@@ -30,6 +30,7 @@ Removing their line alone is not enough: anyone who has logged in could have kep
 - Anyone with a login can change any data. The name on a move comes from the login, and the
   data repo's commit history is the backup.
 - Other phones update about every 15 seconds.
+- `boot.js` starts the app. When a phone still holds old files right after an update, it gets them all again and reopens.
 - Videos: 25 MB each. Keep the data repo under about 1 GB.
 - iPhone `.mov` videos may not play on some Android phones.
 

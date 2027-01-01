@@ -469,11 +469,11 @@ export function drawDog(look, { wear = {}, grow = 1, mood = 'happy', still = fal
   return h`<canvas class="dog" width="${W * HD}" height="${H * HD}" style="--s:${still ? 1 : scaleOf(look, grow).toFixed(3)}" data-spec="${spec}" data-mood="${mood}" ${still ? 'data-still' : ''} ${label ? h`role="img" aria-label="${label}"` : h`aria-hidden="true"`}></canvas>`;
 }
 
-const frames = new Map(); // finished frames
+const frames = new Map(); // finished frames, about 0.4 MB each: phones limit canvas memory
 function frameOf(spec, anim, n) {
   const key = `${spec}${anim}${n}`;
   if (!frames.has(key)) {
-    if (frames.size > 300) frames.delete(frames.keys().next().value);
+    if (frames.size > 120) frames.delete(frames.keys().next().value);
     const { look, ...rest } = JSON.parse(spec);
     frames.set(key, toCanvas(renderDog(look, { ...rest, key: spec }, anim, n)));
   }

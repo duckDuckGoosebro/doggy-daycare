@@ -1,0 +1,384 @@
+import * as L from './logic.js';
+import { githubStore, demoStore, lock, unlock, userId, gh } from './store.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const app = $('#app'), bar = $('#bar'), sheet = $('#sheet');
+let users = null, store = null, me = null, db = L.empty(), timer = null, busy = false;
+
+// Every ${} is HTML-escaped unless it came from h`` itself.
+class Safe { constructor(s) { this.s = s; } toString() { return this.s; } }
+const esc = (v) => v instanceof Safe ? v.s : Array.isArray(v) ? v.map(esc).join('') : v === false || v == null ? '' :
+  String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const h = (parts, ...vals) => new Safe(parts.reduce((out, p, i) => out + esc(vals[i - 1]) + p));
+
+const icon = {
+  start: h`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M7 14a5 5 0 0 1 10 0M3 17h18M6 20h12M12 3v3M4 8l2 2M20 8l-2 2M2 14h2M20 14h2"/></svg>`,
+  day: h`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M11 20H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4M3 9h16M7 2v4M15 2v4M7 13h2M12 13h1M7 16h2"/><circle cx="17" cy="17" r="5"/><path d="M17 15v2l1.5 1"/></svg>`,
+  add: h`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><ellipse cx="4" cy="10" rx="1.6" ry="2.2"/><ellipse cx="8.5" cy="5.5" rx="1.7" ry="2.4"/><ellipse cx="14" cy="5.5" rx="1.7" ry="2.4"/><ellipse cx="18.5" cy="10" rx="1.6" ry="2.2"/><path d="M13 19c-2-1-6 2-7-1-.6-3 3-6.5 5.5-6.5 2 0 4 1.5 5 3.5M18 16v6M15 19h6"/></svg>`,
+  view: h`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M11 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v7M7 14l1 1 2-2M7 18l1 1 2-2M12 14h2"/><circle cx="17" cy="17" r="3.5"/><path d="m20 20 2.5 2.5M9 9c1-3 3-3 4 0 0 1-4 1-4 0ZM8 6h.1M11 5h.1M14 6h.1"/></svg>`,
+};
+
+function toast(msg, bad) {
+  const t = $('#toast');
+  t.textContent = msg; t.className = bad ? 'bad' : '';
+  clearTimeout(t.timer); t.timer = setTimeout(() => (t.textContent = ''), bad ? 7000 : 2500);
+}
+
+async function save(change, message, ok = 'Saved') {
+  busy = true; toast('Saving…');
+  try { db = await store.update(change, `${me}: ${message}`); toast(ok); return true; }
+  catch (e) { toast(e.message, true); return false; }
+  finally { busy = false; }
+}
+
+const dogs = () => Object.values(db.dogs).sort((a, b) => a.name.localeCompare(b.name));
+const name = (id) => db.dogs[id]?.name || '?';
+const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const avatar = (d, cls = '') => d.photo
+  ? h`<img class="avatar ${cls}" data-media="${JSON.stringify(d.photo)}" alt="${d.name}">`
+  : h`<span class="avatar ${cls}" aria-hidden="true">${d.name[0].toUpperCase()}</span>`;
+const media = (m) => !m ? '' : m.type.startsWith('video')
+  ? h`<video class="media" controls playsinline data-media="${JSON.stringify(m)}"></video>`
+  : h`<img class="media" alt="" data-media="${JSON.stringify(m)}">`;
+const dogTag = (id, cls = '') => h`<a class="tag ${cls}" href="#dog/${id}">${name(id)}</a>`;
+const options = (entries, sel) => entries.map(([v, label]) => h`<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${label}</option>`);
+const picks = (field, chosen = [], skip) => {
+  const list = dogs().filter((d) => d.id !== skip);
+  return h`<div class="picks">${list.length ? list.map((d) => h`<label class="check"><input type="checkbox" name="${field}" value="${d.id}" ${chosen.includes(d.id) ? 'checked' : ''}>${d.name}</label>`) : h`<p class="muted">No other dogs yet</p>`}</div>`;
+};
+const eventList = (list) => list.length
+  ? list.map((e) => h`<div class="card"><b>${e.who}</b> ${e.text}<div class="muted">${when(e.at)}</div></div>`)
+  : h`<p class="muted">Nothing yet.</p>`;
+
+async function loadMedia() {
+  for (const el of app.querySelectorAll('[data-media]:not([src])')) {
+    store.url(JSON.parse(el.dataset.media)).then((u) => (el.src = u)).catch(() => (el.alt = 'Could not load'));
+  }
+}
+
+// ---------- screens ----------
+const dogville = h`<div class="dogville"><img src="assets/dogville.jpg" alt="Dogville logo"><span>Dogville on Barbur · Portland, OR</span></div>`;
+const hero = h`<img class="hero" src="assets/austins.jpg" alt="Austin's day care tracker, with four dogs">`;
+
+const views = {
+  home() {
+    const started = L.day(db, L.today());
+    return h`${hero}
+      ${started ? h`<a class="big" href="#day">${icon.day}View day</a>` : h`<button class="big" data-act="start">${icon.start}Start day</button>`}
+      <a class="big" href="#new">${icon.add}Create new dog</a>
+      <a class="big" href="#dogs">${icon.view}View dogs</a>
+      ${dogville}
+      <p class="center muted">Signed in as <b>${me}</b>${store.demo ? ' (demo: saves on this phone only)' : ''} · <a href="#" data-act="logout">Log out</a></p>`;
+  },
+
+  day() {
+    const date = L.today(), d = L.day(db, date);
+    if (!d) return h`<h1>Today</h1><p>The day has not been started yet.</p><button class="big" data-act="start">${icon.start}Start day</button>`;
+    const mine = d.staff[me], out = dogs().filter((x) => !d.dogs[x.id]), tips = L.suggestions(db, date);
+    return h`<h1>Today</h1><p class="muted">Started by ${d.startedBy}</p>
+      <h2>What yard are you in?</h2>
+      <div class="row">${Object.entries(L.YARDS).map(([y, label]) => h`<button class="${mine === y ? 'primary' : ''}" aria-pressed="${mine === y}" data-act="join" data-yard="${y}">${label}${d.open.includes(y) ? '' : ' (open it)'}</button>`)}
+      ${mine ? h`<button class="small" data-act="leave">I left</button>` : ''}</div>
+      ${tips.length ? h`<h2>Suggested moves</h2>${tips.map((s) => h`<div class="card"><b>${name(s.id)}</b>: ${L.YARDS[s.from]} → ${L.YARDS[s.to]}
+        <div class="muted">${[...s.why, ...s.here.filter((w) => w.startsWith('⚠'))].join(' · ')}</div>
+        <button class="small" data-act="move" data-dog="${s.id}" data-to="${s.to}">Move…</button></div>`)}` : ''}
+      ${d.open.map((y) => {
+        const here = dogs().filter((x) => d.dogs[x.id] === y), staff = Object.keys(d.staff).filter((s) => d.staff[s] === y);
+        return h`<section class="card ${mine === y ? 'mine' : ''}">
+          <div class="row between"><h2>${L.YARDS[y]} · ${here.length} dog${here.length === 1 ? '' : 's'}</h2><button class="small" data-act="checkin" data-yard="${y}">+ Add dog</button></div>
+          <p class="muted">${L.YARD_HINT[y]}</p>
+          <p>${staff.length ? h`Staff: <b>${staff.join(', ')}</b>` : h`<span class="warn">No staff assigned</span>`}</p>
+          ${here.map((x) => {
+            const clash = here.filter((o) => (L.friendship(db, x.id, o.id) ?? 100) < 40 && o.id !== x.id);
+            return h`<div class="row">${avatar(x)}<a class="grow" href="#dog/${x.id}"><b>${x.name}</b>${x.allergies ? h`<div class="warn">Allergy: ${x.allergies}</div>` : ''}${x.lays ? h`<div class="muted">Likes to lie down</div>` : ''}${clash.length ? h`<div class="warn">⚠ With ${clash.map((c) => c.name).join(', ')}</div>` : ''}</a>
+              <button class="small" data-act="move" data-dog="${x.id}">Move</button></div>`;
+          })}
+        </section>`;
+      })}
+      ${out.length ? h`<p class="muted">${out.length} dog${out.length === 1 ? '' : 's'} not checked in.</p>` : ''}
+      <button class="big" data-act="rate">How did two dogs get along?</button>
+      <h2>Live updates</h2>${eventList(db.events.filter((e) => L.today(new Date(e.at)) === date).slice(0, 40))}`;
+  },
+
+  dogs() {
+    return h`<h1>Dogs</h1><input type="search" id="find" placeholder="Search by name" aria-label="Search dogs by name">
+      ${dogs().length ? dogs().map((d) => h`<a class="card row" data-name="${d.name.toLowerCase()}" href="#dog/${d.id}">${avatar(d)}<span class="grow"><b>${d.name}</b><div class="muted">${[d.breed, d.yard && L.YARDS[d.yard]].filter(Boolean).join(' · ')}</div></span></a>`)
+        : h`<p>No dogs yet.</p>`}
+      <a class="big" href="#new">${icon.add}Create new dog</a>`;
+  },
+
+  new: () => dogForm(),
+  edit: (id) => dogForm(db.dogs[id]),
+
+  dog(id) {
+    const d = db.dogs[id];
+    if (!d) return h`<p>Dog not found.</p>`;
+    const photos = db.photos.filter((p) => p.dogs.includes(id));
+    const together = [...new Set(photos.flatMap((p) => p.dogs))].filter((x) => x !== id);
+    const meters = dogs().map((o) => [o, o.id === id ? null : L.friendship(db, id, o.id)]).filter(([, f]) => f !== null).sort((a, b) => b[1] - a[1]);
+    return h`<div class="row">${avatar(d, 'large')}<div class="grow"><h1>${d.name}</h1><div class="muted">${[d.breed, d.age, d.size === 'small' ? 'Small' : d.size === 'large' ? 'Large' : 'Medium'].filter(Boolean).join(' · ')}</div></div></div>
+      <p><span class="tag">Energy ${d.energy}/5</span>${d.yard ? h`<span class="tag">Best in ${L.YARDS[d.yard]}</span>` : ''}${d.shy ? h`<span class="tag">Shy</span>` : ''}${d.lays ? h`<span class="tag">Likes to lie down</span>` : ''}</p>
+      <div class="card">${d.allergies ? h`<p class="warn">Allergies: ${d.allergies}</p>` : h`<p>No allergies listed</p>`}${d.tricks ? h`<p><b>Tricks:</b> ${d.tricks}</p>` : ''}${d.notes ? h`<p><b>Notes:</b> ${d.notes}</p>` : ''}</div>
+      <a class="btn" href="#edit/${id}">Edit profile</a>
+      <h2>Friends</h2><p>${d.friends.length ? d.friends.map((f) => dogTag(f)) : h`<span class="muted">None listed</span>`}</p>
+      ${d.avoid.length ? h`<h2>Keep apart</h2><p>${d.avoid.map((f) => dogTag(f, 'warn'))}</p>` : ''}
+      <h2>Friendship meter</h2>${meters.length ? meters.map(([o, f]) => h`<div class="card"><div class="row between"><a href="#dog/${o.id}"><b>${o.name}</b></a><span>${f}%</span></div><meter min="0" max="100" low="40" high="60" optimum="100" value="${f}">${f}%</meter></div>`) : h`<p class="muted">No notes yet.</p>`}
+      <button class="small" data-act="rate" data-dog="${id}">Add a got-along note</button>
+      <h2>Tips and tricks</h2>
+      <form class="card" data-form="tip" data-dog="${id}"><label for="tip">What works with ${d.name}?</label><textarea id="tip" name="text" rows="2"></textarea>
+        <label for="tipfile">Photo or video (optional, 25 MB max)</label><input id="tipfile" type="file" name="file" accept="image/*,video/*"><p><button class="primary">Post tip</button></p></form>
+      ${d.tips.map((t) => h`<div class="card"><b>${t.by}</b> <span class="muted">${when(t.at)}</span><div>${t.text}</div>${media(t.media)}</div>`)}
+      <h2>Photos</h2><a class="btn" href="#photos/${id}">Add a photo</a>
+      ${together.length ? h`<p>Seen in photos with: ${together.map((x) => dogTag(x))}</p>` : ''}
+      ${photos.map(photoCard)}
+      <h2>History</h2>${eventList(db.events.filter((e) => e.dogs.includes(id)).slice(0, 20))}`;
+  },
+
+  photos(preset) {
+    return h`<h1>Photos</h1><form class="card" data-form="photo"><label for="file">Photo or video (25 MB max)</label><input id="file" type="file" name="file" accept="image/*,video/*" required>
+      <label>Tag the dogs in it</label>${picks('dogs', preset ? [preset] : [])}
+      <label for="cap">Caption</label><input id="cap" name="caption"><p><button class="primary">Post</button></p></form>
+      ${db.photos.slice(0, 30).map(photoCard)}`;
+  },
+
+  updates: () => h`<h1>Updates</h1><p class="muted">Every check-in, move and note, newest first.</p>${eventList(db.events.slice(0, 100))}`,
+};
+
+const photoCard = (p) => h`<div class="card">${media(p.media)}<p>${p.caption}</p><p>${p.dogs.map((x) => dogTag(x))}</p><div class="muted">${p.by} · ${when(p.at)}</div></div>`;
+
+function dogForm(d) {
+  const v = d || { id: L.uid(), name: '', size: 'medium', energy: 3, friends: [], avoid: [] };
+  const text = (field, label) => h`<label for="${field}">${label}</label><input id="${field}" name="${field}" value="${v[field]}">`;
+  return h`<h1>${d ? 'Edit ' + d.name : 'Create new dog'}</h1><form data-form="dog" data-dog="${v.id}">
+    <label for="name">Name</label><input id="name" name="name" value="${v.name}" required>
+    <label for="pic">Profile photo</label><input id="pic" type="file" name="file" accept="image/*">
+    ${text('breed', 'Breed')}${text('age', 'Age')}
+    <label for="size">Size</label><select id="size" name="size">${options([['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], v.size)}</select>
+    <label for="energy">Energy</label><select id="energy" name="energy">${options([[1, '1 - very mellow'], [2, '2 - relaxed'], [3, '3 - balanced'], [4, '4 - excitable'], [5, '5 - wild']], v.energy)}</select>
+    <label for="yard">Does best in</label><select id="yard" name="yard">${options([['', 'Not sure yet'], ...Object.entries(L.YARDS)], v.yard)}</select>
+    <label class="check"><input type="checkbox" name="shy" ${v.shy ? 'checked' : ''}>Super shy, puppy or senior</label>
+    <label class="check"><input type="checkbox" name="lays" ${v.lays ? 'checked' : ''}>Likes to lie down</label>
+    ${text('allergies', 'Allergies')}${text('tricks', 'Tricks they know')}
+    <label for="notes">Notes</label><textarea id="notes" name="notes" rows="3">${v.notes}</textarea>
+    <label>Friends</label>${picks('friends', v.friends, v.id)}
+    <label>Keep apart from</label>${picks('avoid', v.avoid, v.id)}
+    <p><button class="primary">Save dog</button></p></form>`;
+}
+
+function loginScreen() {
+  bar.hidden = true;
+  const demo = h`<p class="center"><button data-act="demo">Try the demo (saves on this phone only)</button></p>`;
+  app.innerHTML = h`${hero}${users
+    ? h`<form data-form="login"><label for="u">Name</label><input id="u" name="user" autocomplete="username" required>
+        <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+        <p><button class="primary big">Log in</button></p></form>`
+    : h`<div class="card"><b>Not connected to GitHub yet.</b><p>The admin sets up logins on the <a href="#setup">setup page</a>.</p></div>${demo}`}
+    ${dogville}`;
+}
+
+const pending = []; // logins made on the setup page, never stored
+function setupScreen() {
+  bar.hidden = true;
+  app.innerHTML = h`<h1>Admin setup</h1><p>Makes the staff logins. Nothing here is sent anywhere except a check with GitHub. Steps are in README.md.</p>
+    <form data-form="setup">
+      <label for="repo">Private data repository (owner/name)</label><input id="repo" name="repo" autocapitalize="off" placeholder="yourname/daycare-data" required>
+      <label for="token">GitHub token for that repository only</label><input id="token" name="token" type="password" autocomplete="off" required>
+      <label for="n">Staff name</label><input id="n" name="user" required>
+      <label for="pw">Their password (12+ characters)</label><input id="pw" name="password" autocomplete="new-password" minlength="12" required>
+      <p><button type="button" class="small" data-act="genpw">Make a random password</button></p>
+      <p><button class="primary">Add this login</button></p>
+    </form>
+    ${users ? h`<label class="check"><input type="checkbox" id="keep" checked>Keep the ${Object.keys(users).length} existing logins (untick if you changed the token)</label>` : ''}
+    <div id="made"></div><p><a href="#">Back</a></p>`;
+  showPending();
+}
+function showPending() {
+  if (!pending.length) return;
+  $('#made').innerHTML = h`<div class="card">${pending.map((p) => h`<div>✓ ${p.name}</div>`)}
+    <p><button class="primary" data-act="dl-users">1. Download users.json (goes in the app)</button></p>
+    <p><button data-act="dl-sheet">2. Download the password sheet (keep private)</button></p></div>`;
+}
+const download = (filename, text) => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+// ---------- routing and sync ----------
+function render() {
+  const [view, id] = location.hash.slice(1).split('/');
+  if (view === 'setup') return setupScreen();
+  if (!me) return loginScreen();
+  const key = views[view] ? view : 'home';
+  bar.hidden = key === 'home';
+  bar.innerHTML = h`<nav>${[['', 'Menu'], ['day', 'Day'], ['dogs', 'Dogs'], ['photos', 'Photos'], ['updates', 'Updates']].map(([k, label]) => h`<a href="#${k}" class="${k === key ? 'on' : ''}">${label}</a>`)}</nav>`;
+  app.innerHTML = views[key](id);
+  loadMedia();
+}
+
+async function sync() {
+  if (!me || busy || document.hidden) return;
+  try {
+    const next = await store.load();
+    const changed = JSON.stringify(next) !== JSON.stringify(db);
+    db = next;
+    // never redraw over something being typed or picked
+    const dirty = sheet.open || [...app.querySelectorAll('input,textarea,select')].some((e) => e.type === 'checkbox' ? e.checked !== e.defaultChecked : e.tagName === 'SELECT' ? ![...e.options].some((o) => o.selected && o.defaultSelected) && e.selectedIndex > 0 : e.value !== e.defaultValue);
+    const playing = [...app.querySelectorAll('video')].some((v) => !v.paused);
+    const date = L.today();
+    if (!dirty && !playing && (changed || app.dataset.date !== date)) { app.dataset.date = date; render(); }
+  } catch (e) { toast(e.message, true); }
+}
+
+async function enter(who, s) {
+  me = who; store = s;
+  db = await store.load();
+  clearInterval(timer); timer = setInterval(sync, 15000);
+  app.dataset.date = L.today();
+  render();
+}
+
+// ---------- pop-ups ----------
+function ask(title, body, onOk) {
+  sheet.innerHTML = h`<form data-form="sheet"><h2>${title}</h2>${body}<div class="row"><button class="primary">Save</button><button type="button" data-act="close">Cancel</button></div></form>`;
+  sheet.onOk = onOk;
+  sheet.showModal();
+}
+
+const actions = {
+  start: async () => { if (await save((x) => L.startDay(x, me, L.today()), 'start day')) location.hash = 'day'; render(); },
+  join: async (b) => { await save((x) => L.joinYard(x, me, L.today(), b.dataset.yard), 'join yard'); render(); },
+  leave: async () => { await save((x) => L.leaveYard(x, me, L.today()), 'leave yard'); render(); },
+  checkin(b) {
+    const yard = b.dataset.yard, d = L.day(db, L.today()), out = dogs().filter((x) => !d.dogs[x.id]);
+    if (!out.length) return toast(dogs().length ? 'Every dog is already checked in' : 'Create a dog first', true);
+    ask(`Add dogs to ${L.YARDS[yard]}`, h`<div class="picks">${out.map((x) => {
+      const best = L.rank(db, L.today(), x.id)[0];
+      return h`<label class="check"><input type="checkbox" name="dogs" value="${x.id}"><span>${x.name}${best.score > 0 && best.yard !== yard ? h` <span class="muted">(suggest ${L.YARDS[best.yard]})</span>` : ''}</span></label>`;
+    })}</div>`, (f) => {
+      const ids = f.getAll('dogs'), date = L.today();
+      if (!ids.length) throw new Error('Pick at least one dog');
+      return [(x) => ids.forEach((id) => L.checkIn(x, me, date, id, yard)), 'check in'];
+    });
+  },
+  move(b) {
+    const id = b.dataset.dog, date = L.today(), d = L.day(db, date), from = d.dogs[id];
+    const to = Object.keys(L.YARDS).filter((y) => y !== from && d.open.includes(y));
+    ask(`Move ${name(id)}`, h`<label for="to">To</label><select id="to" name="to">${options([...to.map((y) => [y, L.YARDS[y]]), ['home', 'Going home']], b.dataset.to || to[0])}</select>
+      <label for="why">Why? (required)</label><textarea id="why" name="reason" rows="2" required></textarea>`,
+      (f) => [(x) => L.moveDog(x, me, date, id, f.get('to'), f.get('reason')), 'move dog']);
+  },
+  rate(b) {
+    if (dogs().length < 2) return toast('Add at least two dogs first', true);
+    const first = b.dataset.dog || dogs()[0].id, second = dogs().find((d) => d.id !== first).id;
+    const list = dogs().map((d) => [d.id, d.name]);
+    ask('How did they get along?', h`<label for="a">Dog</label><select id="a" name="a">${options(list, first)}</select>
+      <label for="b">With</label><select id="b" name="b">${options(list, second)}</select>
+      <label for="good">Today they…</label><select id="good" name="good"><option value="1">got along</option><option value="">did not get along</option></select>`,
+      (f) => [(x) => L.ratePair(x, me, L.today(), f.get('a'), f.get('b'), !!f.get('good')), 'friendship note']);
+  },
+  close: () => sheet.close(),
+  logout() { sessionStorage.clear(); location.hash = ''; location.reload(); },
+  async demo() { sessionStorage.setItem('demo', '1'); const who = prompt('Your first name?')?.trim(); if (who) { sessionStorage.setItem('me', who); await enter(who, Object.assign(demoStore(), { demo: true })); } },
+  genpw() {
+    const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+    $('#pw').value = Array.from(crypto.getRandomValues(new Uint32Array(15)), (n, i) => (i % 5 === 0 && i ? '-' : '') + abc[n % abc.length]).join('');
+  },
+  'dl-users': () => download('users.json', JSON.stringify({ ...($('#keep')?.checked ? users : {}), ...Object.fromEntries(pending.map((p) => [p.id, p.entry])) }, null, 1)),
+  'dl-sheet': () => download('PRIVATE-logins.txt', `Austin's Day Care Tracker logins - keep private\n\n${pending.map((p) => `Name: ${p.name}\nPassword: ${p.password}\n`).join('\n')}`),
+};
+
+// resize big phone photos before saving
+async function prepare(file) {
+  if (!file?.size) return null;
+  if (file.type.startsWith('image/')) {
+    const img = await createImageBitmap(file).catch(() => { throw new Error('That picture format is not supported. Try a JPG or PNG'); });
+    const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+    const c = Object.assign(document.createElement('canvas'), { width: img.width * k, height: img.height * k });
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.82));
+    return store.upload(blob, 'jpg');
+  }
+  if (!file.type.startsWith('video/')) throw new Error('Only photos and videos');
+  if (file.size > 25e6) throw new Error('Video is over 25 MB. Trim it and try again');
+  return store.upload(file, file.type.includes('quicktime') ? 'mov' : file.type.includes('webm') ? 'webm' : 'mp4');
+}
+
+const forms = {
+  async login(f) {
+    const entry = users[await userId(f.get('user'))];
+    if (!entry) throw new Error('Wrong name or password');
+    const { name: who, ...cfg } = await unlock(f.get('password'), entry);
+    sessionStorage.setItem('me', who); sessionStorage.setItem('cfg', JSON.stringify(cfg)); // cleared when the tab closes
+    await enter(who, githubStore(cfg));
+  },
+  async setup(f) {
+    const cfg = { repo: f.get('repo').trim(), token: f.get('token').trim() }, who = f.get('user').trim(), password = f.get('password');
+    if (!cfg.token.startsWith('github_pat_')) throw new Error('Use a fine-grained token (starts with github_pat_), limited to the data repository');
+    if (password.length < 12) throw new Error('Use at least 12 characters');
+    const res = await gh(cfg, '');
+    if (!res.ok) throw new Error('GitHub could not open that repository with this token');
+    const repo = await res.json();
+    if (!repo.private) throw new Error('That repository is PUBLIC. Make it private first');
+    const i = pending.findIndex((p) => p.name.toLowerCase() === who.toLowerCase());
+    if (i >= 0) pending.splice(i, 1);
+    pending.push({ name: who, password, id: await userId(who), entry: await lock(password, { ...cfg, name: who }) });
+    $('#n').value = ''; $('#pw').value = '';
+    showPending(); toast(`Added ${who}`);
+  },
+  async dog(f, form) {
+    const id = form.dataset.dog, photo = await prepare(f.get('file'));
+    const dog = { id, friends: f.getAll('friends'), avoid: f.getAll('avoid'), shy: f.has('shy'), lays: f.has('lays'), energy: Number(f.get('energy')) };
+    for (const k of ['name', 'breed', 'age', 'size', 'yard', 'allergies', 'tricks', 'notes']) dog[k] = f.get(k).trim();
+    if (photo) dog.photo = photo;
+    if (dog.friends.some((x) => dog.avoid.includes(x))) throw new Error('A dog cannot be both a friend and kept apart');
+    if (await save((x) => L.saveDog(x, me, dog), `save ${dog.name}`)) location.hash = `dog/${id}`;
+  },
+  async tip(f, form) {
+    const m = await prepare(f.get('file'));
+    if (await save((x) => L.addTip(x, me, form.dataset.dog, f.get('text'), m), 'tip')) render();
+  },
+  async photo(f) {
+    const m = await prepare(f.get('file'));
+    if (!m) throw new Error('Choose a photo or video');
+    if (await save((x) => L.addPhoto(x, me, m, f.getAll('dogs'), f.get('caption')), 'photo')) render();
+  },
+  async sheet(f) {
+    const [change, message] = sheet.onOk(f);
+    if (await save(change, message)) { sheet.close(); render(); }
+  },
+};
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  e.preventDefault();
+  b.disabled = true;
+  try { await actions[b.dataset.act](b); } catch (err) { toast(err.message, true); }
+  b.disabled = false;
+});
+document.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target, button = e.submitter;
+  if (button?.disabled) return;
+  if (button) button.disabled = true;
+  try { await forms[form.dataset.form](new FormData(form), form); } catch (err) { toast(err.message, true); }
+  if (button) button.disabled = false;
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'find') return;
+  for (const c of app.querySelectorAll('[data-name]')) c.style.display = c.dataset.name.includes(e.target.value.toLowerCase()) ? '' : 'none';
+});
+addEventListener('hashchange', () => { sheet.close(); scrollTo(0, 0); render(); });
+document.addEventListener('visibilitychange', sync);
+
+(async () => {
+  try {
+    const res = await fetch('users.json', { cache: 'no-store' });
+    users = res.ok ? await res.json() : null;
+    const who = sessionStorage.getItem('me'), cfg = sessionStorage.getItem('cfg');
+    if (who && cfg) return await enter(who, githubStore(JSON.parse(cfg)));
+    if (who && !users && sessionStorage.getItem('demo')) return await enter(who, Object.assign(demoStore(), { demo: true }));
+  } catch (e) { toast(e.message, true); }
+  render();
+})();

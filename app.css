@@ -1,0 +1,43 @@
+:root { --bg: #f4f8fb; --ink: #112a46; --muted: #52677f; --card: #fff; --line: #cfdbe7; --bad: #a32b1f; --good: #1d6b43; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 520px; margin: 0 auto; padding: 12px 16px calc(40px + env(safe-area-inset-bottom)); }
+h1 { font-size: 1.5rem; margin: 8px 0 12px; } h2 { font-size: 1.1rem; margin: 22px 0 8px; }
+a { color: inherit; }
+.muted { color: var(--muted); font-size: .9rem; } .center { text-align: center; }
+header { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); padding: calc(6px + env(safe-area-inset-top)) 12px 6px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+header[hidden] { display: none; }
+header nav { display: flex; gap: 4px; }
+header a { text-decoration: none; font-weight: 600; font-size: .9rem; padding: 10px 8px; border-radius: 10px; }
+header a.on { background: var(--ink); color: #fff; }
+.hero { display: block; width: min(100%, 360px, 36vh); margin: 0 auto 18px; }
+.dogville { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 18px 0; font-weight: 600; }
+.dogville img { width: 56px; height: 56px; border-radius: 50%; border: 1px solid var(--line); }
+.big, button, .btn { font: inherit; font-weight: 600; color: var(--ink); background: var(--bg); border: 2px solid var(--ink); border-radius: 999px; padding: 10px 16px; cursor: pointer; min-height: 44px; text-decoration: none; }
+.big { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 60px; margin: 12px 0; font-size: 1.25rem; }
+.big svg { width: 30px; height: 30px; flex: none; }
+button.primary, .primary { background: var(--ink); color: #fff; }
+button.small { padding: 6px 12px; font-size: .85rem; min-height: 38px; border-width: 1.5px; }
+button:disabled { opacity: .5; }
+:focus-visible { outline: 3px solid #2f7fd1; outline-offset: 2px; }
+label { display: block; font-weight: 600; font-size: .9rem; margin: 12px 0 4px; }
+input, select, textarea { font: inherit; width: 100%; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
+input[type=checkbox] { width: 20px; height: 20px; margin: 0; flex: none; }
+.check { display: flex; gap: 10px; align-items: center; font-weight: 400; min-height: 40px; margin: 0; }
+.picks { max-height: 210px; overflow: auto; border: 1.5px solid var(--line); border-radius: 12px; padding: 4px 12px; background: var(--card); }
+.card { background: var(--card); border: 1.5px solid var(--line); border-radius: 16px; padding: 12px; margin: 10px 0; }
+.card.mine { border-color: var(--ink); border-width: 2.5px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.between { justify-content: space-between; }
+.grow { flex: 1; min-width: 0; }
+.avatar { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; background: #dfe8f1; display: grid; place-items: center; font-weight: 700; flex: none; }
+.avatar.large { width: 112px; height: 112px; font-size: 2.5rem; }
+.tag { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: .8rem; margin: 2px; background: var(--card); text-decoration: none; }
+.warn { color: var(--bad); font-weight: 600; } .tag.warn { border-color: var(--bad); }
+.media { width: 100%; max-height: 420px; object-fit: contain; border-radius: 12px; background: #dfe8f1; margin-top: 8px; }
+meter { width: 100%; height: 12px; }
+#toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 12px; width: max-content; max-width: 90vw; z-index: 5; }
+#toast:empty { display: none; }
+#toast.bad { background: var(--bad); }
+dialog { border: 2px solid var(--ink); border-radius: 18px; padding: 16px; width: min(92vw, 460px); color: var(--ink); }
+dialog::backdrop { background: #112a4688; }

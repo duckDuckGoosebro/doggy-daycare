@@ -41,6 +41,14 @@ img.media:not([src]), video.media:not([src]) { min-height: 200px; }
 .cal a { min-height: 44px; display: grid; place-items: center; border-radius: 10px; text-decoration: none; border: 1.5px solid transparent; }
 .cal a.has { background: var(--card); border-color: var(--line); font-weight: 700; }
 .cal a.sel { background: var(--ink); color: #fff; }
+.medals { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.medals .card { margin: 0; font-size: .9rem; }
+.medal { width: 60px; height: 60px; margin: 0 auto 6px; border-radius: 50%; display: grid; place-items: center; border: 3px solid; }
+.medal svg { width: 34px; height: 34px; }
+.medal.t0 { color: #8893a0; border-style: dashed; }
+.medal.t1 { color: #5a2f0e; border-color: #a5622d; background: #f1cfae; }
+.medal.t2 { color: #33404f; border-color: #8a97a8; background: #e4e9ef; }
+.medal.t3 { color: #5c4300; border-color: #c99a0c; background: #ffe58a; }
 meter { width: 100%; height: 12px; }
 #toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 12px; width: max-content; max-width: 90vw; z-index: 5; }
 #toast:empty { display: none; }

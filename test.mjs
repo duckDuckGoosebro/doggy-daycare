@@ -120,6 +120,21 @@ assert.throws(() => L.saveDog(y, 'A', dog('N', { noSmalls: true, yards: ['small'
 L.saveDog(y, 'A', dog('N', { yards: ['middle', 'top'] }));
 for (const yard of ['middle', 'top']) assert.match(L.fit(y, date, 'N', yard).why.join(), /does best/);
 
+const a = L.empty();
+L.dailyLogin(a, 'Jo', '2026-12-31'); L.dailyLogin(a, 'Jo', '2026-12-31');
+assert.equal(a.logins.Jo.length, 1); // once per day
+assert.equal(L.points(a, 'Jo'), 10 + 25);
+L.dailyLogin(a, 'Jo', '2027-01-01'); L.dailyLogin(a, 'Jo', '2027-01-02');
+assert.equal(L.stats(a, 'Jo').streak, 3); // across the new year
+L.saveDog(a, 'Jo', dog('R'));
+L.startDay(a, 'Jo', date);
+L.checkIn(a, 'Jo', date, 'R', 'middle');
+for (const to of ['top', 'small', 'middle']) L.moveDog(a, 'Jo', date, 'R', to, 'rotate');
+assert.equal(L.stats(a, 'Jo').moves, 1); // back and forth counts once
+assert.equal(L.stats(a, 'Jo').profiles, 1);
+assert.equal(L.achievements(a, 'Jo').find((x) => x.id === 'profiles').tier, 1);
+assert.equal(L.points(a, 'Nobody'), 0);
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

@@ -262,6 +262,65 @@ export function saveProfile(db, who, profile) {
   log(db, who, 'updated their profile');
 }
 
+// ---------- achievements: counted from what is already saved, so past work counts too ----------
+export function dailyLogin(db, who, date) {
+  const days = ((db.logins ||= {})[who] ||= []);
+  if (!days.includes(date)) days.push(date);
+}
+
+const LOGIN_POINTS = 10, TIER_POINTS = [25, 50, 100]; // bronze, silver, gold
+
+export const ACHIEVEMENTS = [
+  { id: 'regular', name: 'Regular', what: 'days logged in', goals: [1, 10, 50] },
+  { id: 'streak', name: 'On a Roll', what: 'days in a row', goals: [3, 7, 30] },
+  { id: 'profiles', name: 'Welcome Wagon', what: 'dog profiles created', goals: [1, 10, 30] },
+  { id: 'moves', name: 'Yard Master', what: 'dogs moved', goals: [5, 50, 200] },
+  { id: 'photos', name: 'Shutterbug', what: 'photos and videos posted', goals: [1, 25, 100] },
+  { id: 'notes', name: 'Storyteller', what: 'dog notes written', goals: [1, 20, 100] },
+  { id: 'tips', name: 'Dog Whisperer', what: 'tips shared', goals: [1, 10, 50] },
+  { id: 'energy', name: 'Energy Reader', what: 'dogs given an energy rating', goals: [5, 25, 100] },
+  { id: 'training', name: 'Top Student', what: 'trainings acknowledged', goals: [1, 5, 15] },
+];
+
+function longestRun(dates) {
+  let best = 0, run = 0, last;
+  for (const t of [...new Set(dates)].map((d) => Date.parse(d)).sort((a, b) => a - b)) {
+    run = t - last === 864e5 ? run + 1 : 1;
+    last = t;
+    best = Math.max(best, run);
+  }
+  return best;
+}
+
+export function stats(db, who) {
+  const dogs = Object.values(db.dogs), logins = db.logins?.[who] || [];
+  // repeats on the same dog the same day count once, so tapping back and forth earns nothing
+  const perDogDay = (list) => new Set(list.filter((x) => x.by === who).map((x) => `${today(new Date(x.at))}|${x.dog}`)).size;
+  const onDogs = (key) => dogs.flatMap((d) => (d[key] || []).map((x) => ({ by: x.by, at: x.at, dog: d.id })));
+  return {
+    regular: logins.length,
+    streak: longestRun(logins),
+    profiles: dogs.filter((d) => d.createdBy === who).length,
+    moves: perDogDay(Object.values(db.days).flatMap((d) => (d.moves || []).filter((m) => m.to !== 'home').map((m) => ({ ...m, by: m.who })))),
+    photos: db.photos.filter((p) => p.by === who).length,
+    notes: perDogDay(onDogs('comments')),
+    tips: perDogDay(onDogs('tips')),
+    energy: dogs.filter((d) => d.votes?.[who]).length,
+    training: (db.training || []).filter((t) => t.views[who]?.ack).length,
+  };
+}
+
+export function achievements(db, who) {
+  const s = stats(db, who);
+  return ACHIEVEMENTS.map((a) => {
+    const value = s[a.id], tier = a.goals.filter((g) => value >= g).length;
+    return { ...a, value, tier, next: a.goals[tier] };
+  });
+}
+
+export const points = (db, who) => (db.logins?.[who]?.length || 0) * LOGIN_POINTS +
+  achievements(db, who).reduce((sum, a) => sum + TIER_POINTS.slice(0, a.tier).reduce((x, y) => x + y, 0), 0);
+
 // Only this login may post training. shortcut: checked in the app only; a server would be needed to enforce it against a determined staff member.
 export const isOwner = (who) => who.trim().toLowerCase() === 'austin';
 

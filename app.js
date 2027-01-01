@@ -11,6 +11,26 @@ const esc = (v) => v instanceof Safe ? v.s : Array.isArray(v) ? v.map(esc).join(
   String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const h = (parts, ...vals) => new Safe(parts.reduce((out, p, i) => out + esc(vals[i - 1]) + p));
 
+// one simple drawing per achievement
+const medalArt = {
+  regular: h`<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M6 6l1.5 1.5M16.5 16.5 18 18M18 6l-1.5 1.5M7.5 16.5 6 18"/>`,
+  streak: h`<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.500 2-4.500 0 2 1 3 2 3 0-4 1-6 2-9.500z"/>`,
+  profiles: h`<ellipse cx="6" cy="10" rx="1.5" ry="2"/><ellipse cx="10" cy="6.500" rx="1.5" ry="2"/><ellipse cx="14" cy="6.500" rx="1.5" ry="2"/><ellipse cx="18" cy="10" rx="1.5" ry="2"/><path d="M12 11c3 0 5 4 5 6s-2 2.500-5 1c-3 1.500-5 1-5-1s2-6 5-6z"/>`,
+  moves: h`<path d="M4 8h14l-3.500-3.500M20 16H6l3.500 3.500"/>`,
+  photos: h`<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>`,
+  notes: h`<path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/>`,
+  tips: h`<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.500 11c.5.5.5 1 .5 1h6s0-.5.5-1A6 6 0 0 0 12 3z"/>`,
+  energy: h`<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>`,
+  training: h`<path d="M2 9l10-5 10 5-10 5zM6 11.500V17c3 2.500 9 2.500 12 0v-5.500M22 9v6"/>`,
+};
+const TIERS = ['Locked', 'Bronze', 'Silver', 'Gold'];
+const medal = (a) => h`<div class="medal t${a.tier}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${medalArt[a.id]}</svg></div>`;
+const badges = (who) => {
+  const list = L.achievements(db, who), got = list.filter((a) => a.tier);
+  return h`<h2>Achievements</h2><p><b>${L.points(db, who)} points</b> · ${got.length} of ${list.length} earned</p>
+    <div class="medals">${list.map((a) => h`<div class="card center">${medal(a)}<b>${a.name}</b><div>${TIERS[a.tier]}</div><div class="muted">${a.next ? `${a.value} / ${a.next} ${a.what}` : `${a.value} ${a.what}`}</div></div>`)}</div>`;
+};
+
 const icon = {
   start: h`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M7 14a5 5 0 0 1 10 0M3 17h18M6 20h12M12 3v3M4 8l2 2M20 8l-2 2M2 14h2M20 14h2"/></svg>`,
   day: h`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M11 20H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4M3 9h16M7 2v4M15 2v4M7 13h2M12 13h1M7 16h2"/><circle cx="17" cy="17" r="5"/><path d="M17 15v2l1.5 1"/></svg>`,
@@ -26,9 +46,34 @@ function toast(msg, bad) {
 
 async function save(change, message, ok = 'Saved') {
   busy = true; saves++; toast('Saving…');
-  try { db = await store.update(change, `${me}: ${message}`); toast(ok); return true; }
+  try {
+    const had = L.achievements(db, me);
+    db = await store.update(change, `${me}: ${message}`);
+    toast(unlocked(had) || ok);
+    return true;
+  }
   catch (e) { toast(e.message, true); return false; }
   finally { busy = false; }
+}
+
+const unlocked = (had) => {
+  const won = L.achievements(db, me).filter((a, i) => a.tier > had[i].tier);
+  return won.length ? `🏆 Unlocked: ${won.map((a) => `${a.name} (${TIERS[a.tier]})`).join(', ')}` : '';
+};
+
+// once per person per day, however often the app is opened
+let counted = '';
+function dailyLogin() {
+  const date = L.today(), who = me, key = `${who} ${date}`;
+  if (counted === key) return;
+  counted = key;
+  const fresh = !db.logins?.[who]?.includes(date);
+  if (!fresh && db.people?.[who]) return;
+  const had = L.achievements(db, who);
+  saves++;
+  store.update((x) => { (x.people ||= {})[who] ||= {}; L.dailyLogin(x, who, date); }, `${who}: daily login`) // people: so the training report lists everyone
+    .then((next) => { db = next; saves++; if (fresh && me === who) toast(unlocked(had) || '+10 points for logging in today'); })
+    .catch((e) => { counted = ''; toast(e.message, true); });
 }
 
 // background saves (watch progress): no "Saving" pop-up
@@ -96,7 +141,7 @@ const views = {
       ${dogville}
       <a class="big" href="#calendar">Calendar</a>
       <a class="big" href="#training">Employee training</a>
-      <a class="big" href="#person/${encodeURIComponent(me)}">My profile</a>
+      <a class="big" href="#person/${encodeURIComponent(me)}">My profile · ${L.points(db, me)} pts</a>
       <p class="center muted">Signed in as <b>${me}</b>${store.demo ? ' (demo: saves on this phone only)' : ''} · <a href="#" data-act="logout">Log out</a></p>`;
   },
 
@@ -152,6 +197,7 @@ const views = {
     return h`<div class="row">${avatar({ name: who || '?', photo: p.photo }, 'large')}<div class="grow"><h1>${who}</h1><div class="muted">${p.pronouns}</div></div></div>
       ${(() => { const given = L.timeouts(db).filter((t) => t.by === who); return given.length ? h`<p><b>Time outs given:</b> ${given.length} (${tallyBy(given, 'dog').map(([id, n]) => h`<a class="tag" href="#dog/${id}">${name(id)} ${n}×</a>`)})</p>` : ''; })()}
       <div class="card">${p.bio || p.pets || p.favorite ? h`${line('Bio', p.bio)}${line('My pets', p.pets)}${line('Favorite thing at work', p.favorite)}` : h`<p class="muted">Nothing here yet.</p>`}</div>
+      ${badges(who)}
       ${who === me ? h`<h2>Edit my profile</h2><form data-form="profile">
         <label for="pic">Profile picture</label><input id="pic" type="file" name="file" accept="image/*">
         <label for="pronouns">Pronouns</label><input id="pronouns" name="pronouns" value="${p.pronouns}" maxlength="40">
@@ -371,6 +417,7 @@ function render() {
 async function sync() {
   if (!me || busy || document.hidden) return;
   try {
+    dailyLogin();
     const before = saves, next = await store.load();
     if (busy || saves !== before) return; // a save happened meanwhile; this copy may be older
     db = next;
@@ -384,7 +431,7 @@ async function sync() {
 async function enter(who, s) {
   me = who; store = s;
   db = await store.load();
-  if (!db.people?.[me]) quiet((x) => ((x.people ||= {})[me] ||= {}), 'joined'); // so the training report lists everyone
+  dailyLogin();
   clearInterval(timer); timer = setInterval(sync, 15000);
   render();
 }

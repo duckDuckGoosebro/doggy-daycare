@@ -150,6 +150,14 @@ assert.match(L.bestYard(b, 'Me')[0].why.join(), /Pal/);
 L.setBest(b, 'A', 'Me', 'middle');
 assert.equal(b.dogs.Me.best, 'middle');
 
+const c = L.empty();
+for (const [id, energy] of [['Hi', 5], ['Lo', 1], ['New', 5]]) L.saveDog(c, 'A', dog(id, { energy }));
+L.startDay(c, 'A', date);
+L.checkIn(c, 'A', date, 'Hi', 'middle');
+L.checkIn(c, 'A', date, 'Lo', 'small');
+assert.equal(L.rank(c, date, 'New')[0].yard, 'middle'); // joins the yard with matching energy
+assert.match(L.fit(c, date, 'New', 'small').why.join(), /against a yard/);
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

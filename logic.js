@@ -418,6 +418,13 @@ export function fit(db, date, dogId, yard) {
     if (past.good) why.push(`stayed all day in ${YARDS[yard]} ${past.good}×`);
     if (past.rough) why.push(`⚠ rough days in ${YARDS[yard]}: ${past.rough}`);
   }
+  // how their energy sits with the dogs in there right now
+  const here = Object.entries(day(db, date)?.dogs || {}).filter(([id, y]) => y === yard && id !== dogId && db.dogs[id]);
+  if (here.length) {
+    const avg = here.reduce((sum, [id]) => sum + energyOf(db.dogs[id]), 0) / here.length, gap = Math.abs(energyOf(dog) - avg);
+    if (gap <= 1) { score += 15; why.push(`energy matches the ${here.length} in there (${avg.toFixed(1)})`); }
+    else if (gap >= 2) { score -= 15; why.push(`⚠ energy ${energyOf(dog)} against a yard at ${avg.toFixed(1)}`); }
+  }
   for (const [id, y] of Object.entries(day(db, date)?.dogs || {})) {
     if (id === dogId || y !== yard) continue;
     const f = friendship(db, dogId, id);

@@ -152,6 +152,7 @@ const views = {
     if (d.ended) return recapView(date);
     const mine = d.staff[me], out = dogs().filter((x) => !d.dogs[x.id]), tips = L.suggestions(db, date);
     return h`<h1>Today</h1><p class="muted">Started by ${d.startedBy}</p>
+      <p><button class="big primary" data-act="arrive">Check in a dog</button></p>
       <h2>What yard are you in?</h2>
       <div class="row">${Object.entries(L.YARDS).map(([y, label]) => h`<button class="${mine === y ? 'primary' : ''}" aria-pressed="${mine === y}" data-act="join" data-yard="${y}">${label}${d.open.includes(y) ? '' : ' (open it)'}</button>`)}
       ${mine ? h`<button class="small" data-act="leave">I left</button>` : ''}</div>
@@ -452,6 +453,25 @@ const actions = {
   start: async () => { if (await save((x) => L.startDay(x, me, L.today()), 'start day')) location.hash = 'day'; render(); },
   join: async (b) => { await save((x) => L.joinYard(x, me, L.today(), b.dataset.yard), 'join yard'); render(); },
   leave: async () => { await save((x) => L.leaveYard(x, me, L.today()), 'leave yard'); render(); },
+  arrive() {
+    const d = L.day(db, L.today()), out = dogs().filter((x) => !d.dogs[x.id]);
+    if (!out.length) return toast(dogs().length ? 'Every dog is already checked in' : 'Create a dog first', true);
+    sheet.innerHTML = h`<h2>Who just arrived?</h2><div class="picks">${out.map((x) => h`<p><button type="button" class="small" data-act="match" data-dog="${x.id}">${x.name} · energy ${L.energyOf(x)}</button></p>`)}</div><button type="button" data-act="close">Cancel</button>`;
+    sheet.showModal();
+  },
+  match(b) {
+    const id = b.dataset.dog, date = L.today(), list = L.rank(db, date, id), d = L.day(db, date);
+    const ruledOut = d.open.map((y) => L.blocked(db, date, id, y)).filter(Boolean);
+    sheet.close();
+    if (!list.length) return toast(ruledOut.join('. ') || 'No yard is open for this dog', true);
+    ask(`Where should ${name(id)} go?`, h`${list.map((r, i) => {
+      const e = L.yardEnergy(db, date, r.yard);
+      return h`<label class="card check"><input type="radio" name="yard" value="${r.yard}" ${i === 0 ? 'checked' : ''}><span><b>${L.YARDS[r.yard]}</b>${i === 0 ? ' · best match now' : ''}<div class="muted">${e.count} dog${e.count === 1 ? '' : 's'} · energy ${e.label}</div><div class="muted">${r.why.join(' · ')}</div></span></label>`;
+    })}${ruledOut.map((t) => h`<p class="warn">${t}</p>`)}`, (f) => {
+      const yard = f.get('yard');
+      return [(x) => L.checkIn(x, me, date, id, yard), 'check in'];
+    });
+  },
   checkin(b) {
     const yard = b.dataset.yard, d = L.day(db, L.today()), out = dogs().filter((x) => !d.dogs[x.id]);
     if (!out.length) return toast(dogs().length ? 'Every dog is already checked in' : 'Create a dog first', true);

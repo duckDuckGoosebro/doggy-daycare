@@ -216,6 +216,14 @@ assert.throws(bad({ ears: 'toString' }), /ears/);
 bad({ size: 99 })();
 assert.equal(rex.look.size, P.RANGES.size[2]);
 
+const s = L.empty();
+L.startDay(s, 'A', date);
+assert.equal(L.onShift(s, 'A', date), undefined);
+L.joinYard(s, 'A', date, 'top');
+assert.equal(L.onShift(s, 'A', date), 'top');
+L.endDay(s, 'A', date);
+assert.equal(L.onShift(s, 'A', date), undefined); // the puppy wakes when the day ends
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

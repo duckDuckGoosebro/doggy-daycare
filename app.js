@@ -83,6 +83,7 @@ function adopt(next) {
   replay(db, petOps);
 }
 function petAct(op, ...args) {
+  if (L.onShift(db, me, L.today())) { render(); throw new Error('Your puppy is sleeping while you are in a yard. Come back later'); }
   const next = { ...db, pets: { ...db.pets, [me]: structuredClone(db.pets?.[me]) } }, out = petRules[op](next, me, ...args); // throws before anything is kept
   db = next; saves++;
   petOps.push([me, op, ...args]);
@@ -130,6 +131,11 @@ const meterBox = (y) => {
   const e = L.yardEnergy(db, L.today(), y);
   return h`<div class="row between"><b class="${e.label === 'Chaotic' ? 'warn' : ''}">Energy: ${e.label}</b><span class="muted">${e.count ? e.avg.toFixed(1) + ' / 5' : ''}</span></div><meter min="0" max="5" low="2.5" high="3.5" optimum="1" value="${e.avg}">${e.avg}</meter>`;
 };
+// every staff member in a yard right now
+const whosWhere = () => {
+  const d = L.day(db, L.today()), here = d && !d.ended ? Object.entries(d.staff) : [];
+  return here.length ? h`<div class="card"><b>Who's where</b>${here.map(([who, y]) => h`<div class="row between">${who === me ? h`<span>${who} (you)</span>` : person(who)}<span class="tag">${L.YARDS[y]}</span></div>`)}</div>` : '';
+};
 const dogTag = (id, cls = '') => h`<a class="tag ${cls}" href="#dog/${id}">${name(id)}</a>`;
 const options = (entries, sel) => entries.map(([v, label]) => h`<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${label}</option>`);
 const picks = (field, chosen = [], skip) => {
@@ -162,6 +168,7 @@ const views = {
     const started = L.day(db, L.today());
     return h`${hero}
       ${started ? h`<a class="big" href="#day">${icon.day}View day</a>` : h`<button class="big" data-act="start">${icon.start}Start day</button>`}
+      ${whosWhere()}
       <a class="big" href="#new">${icon.add}Create new dog</a>
       <a class="big" href="#dogs">${icon.view}View dogs</a>
       ${dogville}
@@ -179,6 +186,7 @@ const views = {
     if (d.ended) return recapView(date);
     const mine = d.staff[me], out = dogs().filter((x) => !d.dogs[x.id]), tips = L.suggestions(db, date);
     return h`<h1>Today</h1><p class="muted">Started by ${d.startedBy}</p>
+      ${whosWhere()}
       <p><button class="big primary" data-act="arrive">Check in a dog</button></p>
       <h2>What yard are you in?</h2>
       <div class="row">${Object.entries(L.YARDS).map(([y, label]) => h`<button class="${mine === y ? 'primary' : ''}" aria-pressed="${mine === y}" data-act="join" data-yard="${y}">${label}${d.open.includes(y) ? '' : ' (open it)'}</button>`)}
@@ -461,7 +469,7 @@ async function sync() {
     // never redraw over something being typed or picked
     const dirty = sheet.open || [...app.querySelectorAll('input,textarea,select')].some((e) => e.type === 'checkbox' ? e.checked !== e.defaultChecked : e.tagName === 'SELECT' ? ![...e.options].some((o) => o.selected && o.defaultSelected) && e.selectedIndex > 0 : e.value !== e.defaultValue);
     const playing = [...app.querySelectorAll('video')].some((v) => !v.paused);
-    if (!dirty && !playing && !location.hash.startsWith('#pet/') && (JSON.stringify(db) !== shown || app.dataset.date !== L.today())) render();
+    if (!dirty && !playing && (!location.hash.startsWith('#pet/') || !!L.onShift(db, me, L.today()) !== !!app.querySelector('.shift-sleep')) && (JSON.stringify(db) !== shown || app.dataset.date !== L.today())) render();
   } catch (e) { toast(e.message, true); }
 }
 
@@ -482,7 +490,13 @@ function ask(title, body, onOk) {
 
 const actions = {
   ...pet.actions,
-  start: async () => { if (await save((x) => L.startDay(x, me, L.today()), 'start day')) location.hash = 'day'; render(); },
+  start() {
+    ask('Start the day', h`<p>Which yard are you in?</p>${[...Object.entries(L.YARDS), ['', 'Not in a yard yet']].map(([y, label], i) => h`<label class="check"><input type="radio" name="yard" value="${y}" ${i === 0 ? 'checked' : ''}>${label}</label>`)}`, (f) => {
+      const yard = f.get('yard'), date = L.today();
+      location.hash = 'day';
+      return [(x) => { L.startDay(x, me, date); if (yard) L.joinYard(x, me, date, yard); }, 'start day'];
+    });
+  },
   join: async (b) => { await save((x) => L.joinYard(x, me, L.today(), b.dataset.yard), 'join yard'); render(); },
   leave: async () => { await save((x) => L.leaveYard(x, me, L.today()), 'leave yard'); render(); },
   arrive() {

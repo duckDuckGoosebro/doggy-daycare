@@ -1,6 +1,6 @@
 // The Virtual dog tab: care, shop, closet, customizing. Games are in pet-games.js.
 import { h } from './html.js';
-import { today } from './logic.js';
+import { today, onShift, YARDS } from './logic.js';
 import * as P from './pet.js';
 import { drawDog } from './dog-art.js';
 import { playGame } from './pet-games.js';
@@ -122,6 +122,9 @@ export function petUI(ctx) {
 
   function view(id, sub = '') {
     const who = id ? decodeURIComponent(id) : ctx.me, pet = petOf(who);
+    const yard = onShift(ctx.db, who, today());
+    if (yard && pet) return h`${tabs(who, 'pet')}<div class="scene room-${pet.room} night shift-sleep"><div class="pup" style="left:50%"><span class="thought" aria-hidden="true">💤</span><div class="pat">${draw(pet, { mood: 'sleep', label: `${pet.name}, asleep` })}</div></div></div>
+      <h1>${pet.name} is sleeping</h1><p>${who === ctx.me ? `You're in the ${YARDS[yard]} yard. Come back later, after you leave the yard or the day ends.` : `${who} is in the ${YARDS[yard]} yard.`}</p>`;
     if (who !== ctx.me) return h`${tabs(who, 'pet')}${pet ? h`${scene(pet)}${status(pet)}<p>${who}'s dog</p><h2>Dog badges</h2>${medals(pet)}` : h`<p>${who} has not adopted a virtual dog yet.</p>`}`;
     if (!pet) return h`${tabs(who, 'pet')}${adopt()}`;
     if (P.GAMES[sub]) return h`<p><a class="btn small" href="${link(who, 'games')}">‹ All games</a></p><h1>${P.GAMES[sub].icon} ${P.GAMES[sub].name}</h1><div id="game"></div>`;

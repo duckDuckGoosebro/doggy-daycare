@@ -52,6 +52,9 @@ export function leaveYard(db, who, date) {
   log(db, who, 'left the yards');
 }
 
+// the yard someone is working in right now, or undefined once they leave or the day ends
+export const onShift = (db, who, date) => { const d = db.days[date]; return d && !d.ended ? d.staff[who] : undefined; };
+
 export function checkIn(db, who, date, dogId, yard) {
   const d = need(db, date), dog = db.dogs[dogId];
   if (d.dogs[dogId]) return; // someone else already checked them in

@@ -16,7 +16,19 @@ const log = (db, who, text, dogs = []) => {
   db.events.length = Math.min(db.events.length, 400); // older history stays in the Git commits
 };
 
+const credit = (dog, who, what) => (dog.history ||= []).unshift({ who, what, at: Date.now() });
+
+const same = (v) => JSON.stringify(Array.isArray(v) ? [...v].sort() : v);
+
 export const day = (db, date) => db.days[date];
+
+// why a dog may not be put in a yard, or null if it may
+export function blocked(db, date, dogId, yard) {
+  const dog = db.dogs[dogId];
+  if (yard === 'small' && dog.noSmalls) return `${dog.name} can't go into Smalls`;
+  const other = Object.entries(day(db, date)?.dogs || {}).find(([id, y]) => y === yard && id !== dogId && dog.avoid.includes(id));
+  return other ? `${dog.name} can't be with ${db.dogs[other[0]].name}` : null;
+}
 
 export function startDay(db, who, date) {
   if (db.days[date]) return;
@@ -41,18 +53,29 @@ export function checkIn(db, who, date, dogId, yard) {
   const d = need(db, date), dog = db.dogs[dogId];
   if (d.dogs[dogId]) return; // someone else already checked them in
   if (!d.open.includes(yard)) throw new Error(`The ${YARDS[yard]} yard is not open yet`);
+  const no = blocked(db, date, dogId, yard);
+  if (no) throw new Error(no);
   d.dogs[dogId] = yard;
+  credit(dog, who, `checked them into ${YARDS[yard]}`);
   log(db, who, `checked ${dog.name} into ${YARDS[yard]}`, [dogId]);
 }
 
-export function moveDog(db, who, date, dogId, to, reason) {
+export function moveDog(db, who, date, dogId, to, reason, causes = [], clash = false) {
   const d = need(db, date), dog = db.dogs[dogId], from = d.dogs[dogId];
-  if (!reason?.trim()) throw new Error('Say why you are moving this dog');
+  if (!reason?.trim()) throw new Error('Say what happened');
   if (!from || from === to) return;
   if (to !== 'home' && !d.open.includes(to)) throw new Error(`The ${YARDS[to]} yard is not open yet`);
+  const no = to !== 'home' && blocked(db, date, dogId, to);
+  if (no) throw new Error(no);
   if (to === 'home') delete d.dogs[dogId];
   else d.dogs[dogId] = to;
-  log(db, who, `moved ${dog.name} from ${YARDS[from]} to ${to === 'home' ? 'home' : YARDS[to]}: "${reason.trim()}"`, [dogId]);
+  const others = causes.filter((id) => id !== dogId && db.dogs[id]);
+  const move = `from ${YARDS[from]} to ${to === 'home' ? 'home' : YARDS[to]}`;
+  const why = `${others.length ? ` because of ${others.map((id) => db.dogs[id].name).join(', ')}` : ''}: "${reason.trim()}"`;
+  credit(dog, who, `moved them ${move}${why}`);
+  for (const id of others) credit(db.dogs[id], who, `noted they caused ${dog.name}'s move ${move}: "${reason.trim()}"`);
+  log(db, who, `moved ${dog.name} ${move}${why}`, [dogId, ...others]);
+  if (clash) for (const id of others) ratePair(db, who, date, dogId, id, false);
 }
 
 const need = (db, date) => {
@@ -63,6 +86,7 @@ const need = (db, date) => {
 export function saveDog(db, who, dog) {
   const name = dog.name.trim();
   if (!name) throw new Error('The dog needs a name');
+  if (dog.noSmalls && dog.yard === 'small') throw new Error(`${name} is marked "can't go into Smalls", so pick another best yard`);
   const isNew = !db.dogs[dog.id];
   const old = db.dogs[dog.id] || { tips: [] };
   // friends / avoid are kept two-way
@@ -74,7 +98,10 @@ export function saveDog(db, who, dog) {
       if (!has && was) other[list] = other[list].filter((i) => i !== dog.id);
     }
   }
+  const changed = Object.keys(dog).filter((k) => k !== 'id' && same(k === 'name' ? name : dog[k]) !== same(old[k] ?? ''));
   db.dogs[dog.id] = { ...old, ...dog, name, tips: old.tips };
+  if (isNew) Object.assign(db.dogs[dog.id], { createdBy: who, createdAt: Date.now() });
+  if (isNew || changed.length) credit(db.dogs[dog.id], who, isNew ? 'created the profile' : `changed ${changed.join(', ')}`);
   log(db, who, `${isNew ? 'added' : 'updated'} ${name}'s profile`, [dog.id]);
 }
 
@@ -88,11 +115,13 @@ export function addTip(db, who, dogId, text, media) {
   if (!text.trim() && !media) throw new Error('Write a tip or attach a photo or video');
   const dog = db.dogs[dogId];
   dog.tips.unshift({ id: uid(), by: who, at: Date.now(), text: text.trim(), media });
+  credit(dog, who, 'added a tip');
   log(db, who, `left a tip on ${dog.name}`, [dogId]);
 }
 
 export function addPhoto(db, who, media, dogIds, caption) {
   db.photos.unshift({ id: uid(), by: who, at: Date.now(), media, dogs: dogIds, caption: caption.trim() });
+  for (const id of dogIds) credit(db.dogs[id], who, media.type.startsWith('video') ? 'uploaded a video' : 'uploaded a photo');
   log(db, who, `posted a photo${dogIds.length ? ' of ' + dogIds.map((i) => db.dogs[i].name).join(', ') : ''}`, dogIds);
 }
 
@@ -132,11 +161,11 @@ export function fit(db, date, dogId, yard) {
 }
 
 export const rank = (db, date, dogId) =>
-  (day(db, date)?.open || ['small', 'middle']).map((y) => fit(db, date, dogId, y)).sort((a, b) => b.score - a.score);
+  (day(db, date)?.open || ['small', 'middle']).filter((y) => !blocked(db, date, dogId, y)).map((y) => fit(db, date, dogId, y)).sort((a, b) => b.score - a.score);
 
 export function suggestions(db, date) {
   return Object.entries(day(db, date)?.dogs || {}).flatMap(([id, yard]) => {
     const here = fit(db, date, id, yard), best = rank(db, date, id)[0];
-    return best.yard !== yard && best.score - here.score >= 20 ? [{ id, from: yard, to: best.yard, why: best.why, here: here.why }] : [];
+    return best && best.yard !== yard && best.score - here.score >= 20 ? [{ id, from: yard, to: best.yard, why: best.why, here: here.why }] : [];
   });
 }

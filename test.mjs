@@ -15,11 +15,12 @@ L.startDay(db, 'A', date);
 assert.deepEqual(db.days[date].open, ['small', 'middle']);
 assert.throws(() => L.checkIn(db, 'A', date, 'Tony', 'top'), /not open/);
 L.checkIn(db, 'A', date, 'Tony', 'middle');
-L.checkIn(db, 'A', date, 'Greg', 'middle');
+assert.throws(() => L.checkIn(db, 'A', date, 'Greg', 'middle'), /can't be with Tony/);
+L.checkIn(db, 'A', date, 'Greg', 'small');
 L.joinYard(db, 'B', date, 'top');
 L.checkIn(db, 'B', date, 'Rebecca', 'top');
-assert.equal(L.suggestions(db, date).find((s) => s.id === 'Tony').to, 'top');
-assert.throws(() => L.moveDog(db, 'B', date, 'Tony', 'top', '  '), /why/i);
+assert.deepEqual(L.rank(db, date, 'Tony').map((r) => r.yard), ['middle', 'top']); // Smalls is ruled out: Greg is in it
+assert.throws(() => L.moveDog(db, 'B', date, 'Tony', 'top', '  '), /what happened/i);
 L.moveDog(db, 'B', date, 'Tony', 'top', 'with Rebecca');
 assert.equal(db.days[date].dogs.Tony, 'top');
 assert.match(db.events[0].text, /Tony from Middle to Top: "with Rebecca"/);
@@ -27,6 +28,31 @@ assert.match(db.events[0].text, /Tony from Middle to Top: "with Rebecca"/);
 L.saveProfile(db, 'A', { bio: 'hi', photo: 'p' });
 L.saveProfile(db, 'A', { bio: 'yo' });
 assert.deepEqual(db.people.A, { bio: 'yo', photo: 'p' });
+
+assert.equal(db.dogs.Tony.createdBy, 'A');
+const { history, createdBy, createdAt, tips, ...form } = db.dogs.Tony; // what the edit form sends
+L.saveDog(db, 'Bo', { ...form, allergies: 'beef' });
+assert.equal(db.dogs.Tony.history[0].what, 'changed allergies');
+assert.equal(db.dogs.Tony.createdBy, 'A');
+for (let i = 0; i < 500; i++) L.addPhoto(db, 'Cy', { path: 'p', type: 'image/jpeg' }, ['Tony'], '');
+assert.equal(db.photos.length, 500);
+assert.equal(db.dogs.Tony.history.length, 504); // created, edit, check-in, move, 500 photos: none dropped by the feed cap
+assert.equal(db.dogs.Tony.history.at(-1).who, 'A');
+
+const m = L.empty();
+for (const [id, extra] of [['Brody'], ['Griffin'], ['Teaspoon'], ['Bart', { avoid: ['Brody'] }], ['Max', { noSmalls: true }]]) L.saveDog(m, 'A', dog(id, extra));
+L.startDay(m, 'A', date);
+for (const id of ['Brody', 'Griffin', 'Teaspoon']) L.checkIn(m, 'A', date, id, 'middle');
+assert.throws(() => L.checkIn(m, 'A', date, 'Bart', 'middle'), /can't be with Brody/);
+assert.throws(() => L.checkIn(m, 'A', date, 'Max', 'small'), /can't go into Smalls/);
+assert.ok(!L.rank(m, date, 'Max').some((r) => r.yard === 'small'));
+L.checkIn(m, 'A', date, 'Bart', 'small');
+assert.throws(() => L.moveDog(m, 'A', date, 'Bart', 'middle', 'x'), /can't be with/);
+assert.throws(() => L.moveDog(m, 'A', date, 'Brody', 'small', 'x'), /can't be with Bart/);
+L.moveDog(m, 'Jo', date, 'Brody', 'home', 'third wheeling', ['Griffin', 'Teaspoon']);
+assert.equal(m.days[date].dogs.Brody, undefined);
+assert.match(m.dogs.Brody.history[0].what, /because of Griffin, Teaspoon: "third wheeling"/);
+assert.equal(m.dogs.Griffin.history[0].who, 'Jo');
 
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);

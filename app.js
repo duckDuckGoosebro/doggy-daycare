@@ -3,7 +3,7 @@ import { githubStore, demoStore, lock, unlock, userId, gh } from './store.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app'), bar = $('#bar'), sheet = $('#sheet');
-let users = null, store = null, me = null, db = L.empty(), timer = null, busy = false, saves = 0, shown = '';
+let shownPhotos = 30, users = null, store = null, me = null, db = L.empty(), timer = null, busy = false, saves = 0, shown = '';
 
 // Every ${} is HTML-escaped unless it came from h`` itself.
 class Safe { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -41,6 +41,7 @@ const media = (m) => !m ? '' : m.type.startsWith('video')
   ? h`<video class="media" controls playsinline data-media="${JSON.stringify(m)}"></video>`
   : h`<img class="media" alt="" data-media="${JSON.stringify(m)}">`;
 const person = (who) => h`<a href="#person/${encodeURIComponent(who)}">${who}</a>`;
+const marks = (d) => h`${d.noSmalls ? h`<span class="tag warn">No Smalls</span>` : ''}${d.avoid.length ? h`<span class="tag warn">Not with ${d.avoid.map(name).join(', ')}</span>` : ''}`;
 const dogTag = (id, cls = '') => h`<a class="tag ${cls}" href="#dog/${id}">${name(id)}</a>`;
 const options = (entries, sel) => entries.map(([v, label]) => h`<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${label}</option>`);
 const picks = (field, chosen = [], skip) => {
@@ -51,10 +52,17 @@ const eventList = (list) => list.length
   ? list.map((e) => h`<div class="card"><b>${person(e.who)}</b> ${e.text}<div class="muted">${when(e.at)}</div></div>`)
   : h`<p class="muted">Nothing yet.</p>`;
 
-async function loadMedia() {
-  for (const el of app.querySelectorAll('[data-media]:not([src])')) {
+// only download what is near the screen, so a dog can have any number of photos
+const lazy = new IntersectionObserver((seen) => {
+  for (const { isIntersecting, target: el } of seen) {
+    if (!isIntersecting) continue;
+    lazy.unobserve(el);
     store.url(JSON.parse(el.dataset.media)).then((u) => (el.src = u)).catch(() => (el.alt = 'Could not load'));
   }
+}, { rootMargin: '400px' });
+function loadMedia() {
+  lazy.disconnect();
+  for (const el of app.querySelectorAll('[data-media]:not([src])')) lazy.observe(el);
 }
 
 // ---------- screens ----------
@@ -92,7 +100,7 @@ const views = {
           <p>${staff.length ? h`Staff: <b>${staff.map((s, i) => h`${i ? ', ' : ''}${person(s)}`)}</b>` : h`<span class="warn">No staff assigned</span>`}</p>
           ${here.map((x) => {
             const clash = here.filter((o) => (L.friendship(db, x.id, o.id) ?? 100) < 40 && o.id !== x.id);
-            return h`<div class="row">${avatar(x)}<a class="grow" href="#dog/${x.id}"><b>${x.name}</b>${x.allergies ? h`<div class="warn">Allergy: ${x.allergies}</div>` : ''}${x.lays ? h`<div class="muted">Likes to lie down</div>` : ''}${clash.length ? h`<div class="warn">⚠ With ${clash.map((c) => c.name).join(', ')}</div>` : ''}</a>
+            return h`<div class="row">${avatar(x)}<a class="grow" href="#dog/${x.id}"><b>${x.name}</b><div>${marks(x)}</div>${x.allergies ? h`<div class="warn">Allergy: ${x.allergies}</div>` : ''}${x.lays ? h`<div class="muted">Likes to lie down</div>` : ''}${clash.length ? h`<div class="warn">⚠ With ${clash.map((c) => c.name).join(', ')}</div>` : ''}</a>
               <button class="small" data-act="move" data-dog="${x.id}">Move</button></div>`;
           })}
         </section>`;
@@ -104,7 +112,7 @@ const views = {
 
   dogs() {
     return h`<h1>Dogs</h1><input type="search" id="find" placeholder="Search by name" aria-label="Search dogs by name">
-      ${dogs().length ? dogs().map((d) => h`<a class="card row" data-name="${d.name.toLowerCase()}" href="#dog/${d.id}">${avatar(d)}<span class="grow"><b>${d.name}</b><div class="muted">${[d.breed, d.yard && L.YARDS[d.yard]].filter(Boolean).join(' · ')}</div></span></a>`)
+      ${dogs().length ? dogs().map((d) => h`<a class="card row" data-name="${d.name.toLowerCase()}" href="#dog/${d.id}">${avatar(d)}<span class="grow"><b>${d.name}</b><div class="muted">${[d.breed, d.yard && L.YARDS[d.yard]].filter(Boolean).join(' · ')}</div>${marks(d)}${d.createdBy ? h`<div class="muted">Created by ${d.createdBy}</div>` : ''}</span></a>`)
         : h`<p>No dogs yet.</p>`}
       <a class="big" href="#new">${icon.add}Create new dog</a>`;
   },
@@ -130,10 +138,12 @@ const views = {
     const d = db.dogs[id];
     if (!d) return h`<p>Dog not found.</p>`;
     const photos = db.photos.filter((p) => p.dogs.includes(id));
+    const helpers = [...new Set((d.history || []).map((e) => e.who))].filter((w) => w !== d.createdBy);
     const together = [...new Set(photos.flatMap((p) => p.dogs))].filter((x) => x !== id);
     const meters = dogs().map((o) => [o, o.id === id ? null : L.friendship(db, id, o.id)]).filter(([, f]) => f !== null).sort((a, b) => b[1] - a[1]);
     return h`<div class="row">${avatar(d, 'large')}<div class="grow"><h1>${d.name}</h1><div class="muted">${[d.breed, d.age, d.size === 'small' ? 'Small' : d.size === 'large' ? 'Large' : 'Medium'].filter(Boolean).join(' · ')}</div></div></div>
-      <p><span class="tag">Energy ${d.energy}/5</span>${d.yard ? h`<span class="tag">Best in ${L.YARDS[d.yard]}</span>` : ''}${d.shy ? h`<span class="tag">Shy</span>` : ''}${d.lays ? h`<span class="tag">Likes to lie down</span>` : ''}</p>
+      ${d.createdBy ? h`<p>Created by <b>${person(d.createdBy)}</b> <span class="muted">${when(d.createdAt)}</span>${helpers.length ? h`<br>Added to by ${helpers.map((w, i) => h`${i ? ', ' : ''}<b>${person(w)}</b>`)}` : ''}</p>` : ''}
+      <p><span class="tag">Energy ${d.energy}/5</span>${d.yard ? h`<span class="tag">Best in ${L.YARDS[d.yard]}</span>` : ''}${d.shy ? h`<span class="tag">Shy</span>` : ''}${d.noSmalls ? h`<span class="tag warn">Can't go into Smalls</span>` : ''}${d.lays ? h`<span class="tag">Likes to lie down</span>` : ''}</p>
       <div class="card">${d.allergies ? h`<p class="warn">Allergies: ${d.allergies}</p>` : h`<p>No allergies listed</p>`}${d.tricks ? h`<p><b>Tricks:</b> ${d.tricks}</p>` : ''}${d.notes ? h`<p><b>Notes:</b> ${d.notes}</p>` : ''}</div>
       <a class="btn" href="#edit/${id}">Edit profile</a>
       <h2>Friends</h2><p>${d.friends.length ? d.friends.map((f) => dogTag(f)) : h`<span class="muted">None listed</span>`}</p>
@@ -144,23 +154,25 @@ const views = {
       <form class="card" data-form="tip" data-dog="${id}"><label for="tip">What works with ${d.name}?</label><textarea id="tip" name="text" rows="2"></textarea>
         <label for="tipfile">Photo or video (optional, 25 MB max)</label><input id="tipfile" type="file" name="file" accept="image/*,video/*"><p><button class="primary">Post tip</button></p></form>
       ${d.tips.map((t) => h`<div class="card"><b>${person(t.by)}</b> <span class="muted">${when(t.at)}</span><div>${t.text}</div>${media(t.media)}</div>`)}
-      <h2>Photos</h2><a class="btn" href="#photos/${id}">Add a photo</a>
+      <h2>Photos (${photos.length})</h2><a class="btn" href="#photos/${id}">Add a photo</a>
       ${together.length ? h`<p>Seen in photos with: ${together.map((x) => dogTag(x))}</p>` : ''}
       ${photos.map(photoCard)}
-      <h2>History</h2>${eventList(db.events.filter((e) => e.dogs.includes(id)).slice(0, 20))}`;
+      <h2>Who added and moved what</h2>${(d.history || []).map((e) => h`<div class="card"><b>${person(e.who)}</b> ${e.what}<div class="muted">${when(e.at)}</div></div>`)}
+      <h2>Moves and check-ins</h2>${eventList(db.events.filter((e) => e.dogs.includes(id)).slice(0, 20))}`;
   },
 
   photos(preset) {
-    return h`<h1>Photos</h1><form class="card" data-form="photo"><label for="file">Photo or video (25 MB max)</label><input id="file" type="file" name="file" accept="image/*,video/*" required>
+    return h`<h1>Photos</h1><form class="card" data-form="photo"><label for="file">Photos or videos (pick as many as you like; videos 25 MB max)</label><input id="file" type="file" name="file" accept="image/*,video/*" multiple required>
       <label>Tag the dogs in it</label>${picks('dogs', preset ? [preset] : [])}
       <label for="cap">Caption</label><input id="cap" name="caption"><p><button class="primary">Post</button></p></form>
-      ${db.photos.slice(0, 30).map(photoCard)}`;
+      ${db.photos.slice(0, shownPhotos).map(photoCard)}
+      ${db.photos.length > shownPhotos ? h`<button class="big" data-act="more">Show older photos</button>` : ''}`;
   },
 
   updates: () => h`<h1>Updates</h1><p class="muted">Every check-in, move and note, newest first.</p>${eventList(db.events.slice(0, 100))}`,
 };
 
-const photoCard = (p) => h`<div class="card">${media(p.media)}<p>${p.caption}</p><p>${p.dogs.map((x) => dogTag(x))}</p><div class="muted">${p.by} · ${when(p.at)}</div></div>`;
+const photoCard = (p) => h`<div class="card">${media(p.media)}<p>${p.caption}</p><p>${p.dogs.map((x) => dogTag(x))}</p><div class="muted">Uploaded by <b>${person(p.by)}</b> · ${when(p.at)}</div></div>`;
 
 function dogForm(d) {
   const v = d || { id: L.uid(), name: '', size: 'medium', energy: 3, friends: [], avoid: [] };
@@ -173,6 +185,7 @@ function dogForm(d) {
     <label for="energy">Energy</label><select id="energy" name="energy">${options([[1, '1 - very mellow'], [2, '2 - relaxed'], [3, '3 - balanced'], [4, '4 - excitable'], [5, '5 - wild']], v.energy)}</select>
     <label for="yard">Does best in</label><select id="yard" name="yard">${options([['', 'Not sure yet'], ...Object.entries(L.YARDS)], v.yard)}</select>
     <label class="check"><input type="checkbox" name="shy" ${v.shy ? 'checked' : ''}>Super shy, puppy or senior</label>
+    <label class="check"><input type="checkbox" name="noSmalls" ${v.noSmalls ? 'checked' : ''}>Can't go into Smalls</label>
     <label class="check"><input type="checkbox" name="lays" ${v.lays ? 'checked' : ''}>Likes to lie down</label>
     ${text('allergies', 'Allergies')}${text('tricks', 'Tricks they know')}
     <label for="notes">Notes</label><textarea id="notes" name="notes" rows="3">${v.notes}</textarea>
@@ -268,8 +281,8 @@ const actions = {
     const yard = b.dataset.yard, d = L.day(db, L.today()), out = dogs().filter((x) => !d.dogs[x.id]);
     if (!out.length) return toast(dogs().length ? 'Every dog is already checked in' : 'Create a dog first', true);
     ask(`Add dogs to ${L.YARDS[yard]}`, h`<div class="picks">${out.map((x) => {
-      const best = L.rank(db, L.today(), x.id)[0];
-      return h`<label class="check"><input type="checkbox" name="dogs" value="${x.id}"><span>${x.name}${best.score > 0 && best.yard !== yard ? h` <span class="muted">(suggest ${L.YARDS[best.yard]})</span>` : ''}</span></label>`;
+      const no = L.blocked(db, L.today(), x.id, yard), best = L.rank(db, L.today(), x.id)[0];
+      return h`<label class="check"><input type="checkbox" name="dogs" value="${x.id}" ${no ? 'disabled' : ''}><span>${x.name}${no ? h` <span class="warn">${no}</span>` : best?.score > 0 && best.yard !== yard ? h` <span class="muted">(suggest ${L.YARDS[best.yard]})</span>` : ''}</span></label>`;
     })}</div>`, (f) => {
       const ids = f.getAll('dogs'), date = L.today();
       if (!ids.length) throw new Error('Pick at least one dog');
@@ -278,10 +291,15 @@ const actions = {
   },
   move(b) {
     const id = b.dataset.dog, date = L.today(), d = L.day(db, date), from = d.dogs[id];
-    const to = Object.keys(L.YARDS).filter((y) => y !== from && d.open.includes(y));
+    const others = Object.keys(L.YARDS).filter((y) => y !== from && d.open.includes(y));
+    const to = others.filter((y) => !L.blocked(db, date, id, y));
+    const causes = dogs().filter((x) => x.id !== id).sort((a, c) => (d.dogs[c.id] === from) - (d.dogs[a.id] === from));
     ask(`Move ${name(id)}`, h`<label for="to">To</label><select id="to" name="to">${options([...to.map((y) => [y, L.YARDS[y]]), ['home', 'Going home']], b.dataset.to || to[0])}</select>
-      <label for="why">Why? (required)</label><textarea id="why" name="reason" rows="2" required></textarea>`,
-      (f) => [(x) => L.moveDog(x, me, date, id, f.get('to'), f.get('reason')), 'move dog']);
+      ${others.filter((y) => !to.includes(y)).map((y) => h`<p class="warn">${L.YARDS[y]}: ${L.blocked(db, date, id, y)}</p>`)}
+      <label>Did another dog cause this? (tick any)</label><div class="picks">${causes.map((x) => h`<label class="check"><input type="checkbox" name="cause" value="${x.id}">${x.name}</label>`)}</div>
+      <label class="check"><input type="checkbox" name="clash">They did not get along (lowers friendship meter)</label>
+      <label for="why">What happened? (required)</label><textarea id="why" name="reason" rows="3" required></textarea>`,
+      (f) => [(x) => L.moveDog(x, me, date, id, f.get('to'), f.get('reason'), f.getAll('cause'), f.has('clash')), 'move dog']);
   },
   rate(b) {
     if (dogs().length < 2) return toast('Add at least two dogs first', true);
@@ -293,6 +311,7 @@ const actions = {
       (f) => [(x) => L.ratePair(x, me, L.today(), f.get('a'), f.get('b'), !!f.get('good')), 'friendship note']);
   },
   close: () => sheet.close(),
+  more() { shownPhotos += 30; render(); },
   logout() { sessionStorage.clear(); location.hash = ''; location.reload(); },
   async demo() { sessionStorage.setItem('demo', '1'); const who = prompt('Your first name?')?.trim(); if (who) { sessionStorage.setItem('me', who); await enter(who, Object.assign(demoStore(), { demo: true })); } },
   genpw() {
@@ -343,7 +362,7 @@ const forms = {
   },
   async dog(f, form) {
     const id = form.dataset.dog, photo = await prepare(f.get('file'));
-    const dog = { id, friends: f.getAll('friends'), avoid: f.getAll('avoid'), shy: f.has('shy'), lays: f.has('lays'), energy: Number(f.get('energy')) };
+    const dog = { id, friends: f.getAll('friends'), avoid: f.getAll('avoid'), shy: f.has('shy'), lays: f.has('lays'), noSmalls: f.has('noSmalls'), energy: Number(f.get('energy')) };
     for (const k of ['name', 'breed', 'age', 'size', 'yard', 'allergies', 'tricks', 'notes']) dog[k] = f.get(k).trim();
     if (photo) dog.photo = photo;
     if (dog.friends.some((x) => dog.avoid.includes(x))) throw new Error('A dog cannot be both a friend and kept apart');
@@ -360,9 +379,10 @@ const forms = {
     if (await save((x) => L.addTip(x, me, form.dataset.dog, f.get('text'), m), 'tip')) render();
   },
   async photo(f) {
-    const m = await prepare(f.get('file'));
-    if (!m) throw new Error('Choose a photo or video');
-    if (await save((x) => L.addPhoto(x, me, m, f.getAll('dogs'), f.get('caption')), 'photo')) render();
+    const files = f.getAll('file').filter((x) => x.size), uploaded = [];
+    if (!files.length) throw new Error('Choose a photo or video');
+    for (const [i, file] of files.entries()) { toast(`Uploading ${i + 1} of ${files.length}…`); uploaded.push(await prepare(file)); }
+    if (await save((x) => uploaded.forEach((m) => L.addPhoto(x, me, m, f.getAll('dogs'), f.get('caption'))), 'photos')) render();
   },
   async sheet(f) {
     const [change, message] = sheet.onOk(f);

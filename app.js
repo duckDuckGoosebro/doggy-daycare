@@ -1,15 +1,12 @@
 import * as L from './logic.js';
+import { h } from './html.js';
+import { ops as petRules, wallet } from './pet.js';
+import { petUI } from './pet-ui.js';
 import { githubStore, demoStore, lock, unlock, userId, gh, canWrite } from './store.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app'), bar = $('#bar'), sheet = $('#sheet');
 let shownPhotos = 30, users = null, store = null, me = null, db = L.empty(), timer = null, busy = false, saves = 0, shown = '';
-
-// Every ${} is HTML-escaped unless it came from h`` itself.
-class Safe { constructor(s) { this.s = s; } toString() { return this.s; } }
-const esc = (v) => v instanceof Safe ? v.s : Array.isArray(v) ? v.map(esc).join('') : v === false || v == null ? '' :
-  String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const h = (parts, ...vals) => new Safe(parts.reduce((out, p, i) => out + esc(vals[i - 1]) + p));
 
 // one simple drawing per achievement
 const medalArt = {
@@ -45,10 +42,11 @@ function toast(msg, bad) {
 }
 
 async function save(change, message, ok = 'Saved') {
+  flushPet(); // first, so this save's answer already includes the dog
   busy = true; saves++; toast('Saving…');
   try {
     const had = L.achievements(db, me);
-    db = await store.update(change, `${me}: ${message}`);
+    adopt(await store.update(change, `${me}: ${message}`));
     toast(unlocked(had) || ok);
     return true;
   }
@@ -72,14 +70,42 @@ function dailyLogin() {
   const had = L.achievements(db, who);
   saves++;
   store.update((x) => { (x.people ||= {})[who] ||= {}; L.dailyLogin(x, who, date); }, `${who}: daily login`) // people: so the training report lists everyone
-    .then((next) => { db = next; saves++; if (fresh && me === who) toast(unlocked(had) || '+10 points for logging in today'); sync(); }) // sync redraws the new points
+    .then((next) => { adopt(next); saves++; if (fresh && me === who) toast(unlocked(had) || '+10 points for logging in today'); sync(); }) // sync redraws the new points
     .catch((e) => { counted = ''; toast(e.message, true); });
 }
 
+// ---------- virtual dog: shown at once, saved in batches, because every save is a commit and GitHub limits those ----------
+let petOps = [], petTimer = 0, petSending = null;
+const replay = (x, list) => { for (const [who, op, ...args] of list) try { petRules[op](x, who, ...args); } catch { /* no longer possible, e.g. the points were spent on another phone */ } };
+// take a saved copy, and put back what this phone has not saved yet
+function adopt(next) {
+  db = petOps.length ? { ...next, pets: structuredClone(next.pets || {}) } : next;
+  replay(db, petOps);
+}
+function petAct(op, ...args) {
+  const next = { ...db, pets: { ...db.pets, [me]: structuredClone(db.pets?.[me]) } }, out = petRules[op](next, me, ...args); // throws before anything is kept
+  db = next; saves++;
+  petOps.push([me, op, ...args]);
+  const soon = ['adopt', 'customize', 'buy', 'finish'].includes(op);
+  if (soon || !petTimer) { clearTimeout(petTimer); petTimer = setTimeout(flushPet, soon ? 3000 : 60000); }
+  return out;
+}
+function flushPet() {
+  clearTimeout(petTimer); petTimer = 0;
+  if (!petOps.length || petSending) return petSending;
+  const list = [...petOps];
+  saves++;
+  return petSending = store.update((x) => replay(x, list), `${list[0][0]}: virtual dog`)
+    .then((next) => { petOps = petOps.slice(list.length); petSending = null; saves++; adopt(next); if (petOps.length && !petTimer) petTimer = setTimeout(flushPet, 60000); })
+    .catch((e) => { petSending = null; toast(e.message, true); }); // kept, and tried again by sync
+}
+const pet = petUI({ get db() { return db; }, get me() { return me; }, act: petAct, toast, render: () => render() });
+
 // background saves (watch progress): no "Saving" pop-up
 function quiet(change, message) {
+  flushPet();
   saves++;
-  store.update(change, `${me}: ${message}`).then((next) => { db = next; saves++; }).catch((e) => toast(e.message, true));
+  store.update(change, `${me}: ${message}`).then((next) => { adopt(next); saves++; }).catch((e) => toast(e.message, true));
 }
 function report(v) {
   if (!me || L.isOwner(me) || !v.played.length) return;
@@ -143,6 +169,7 @@ const views = {
       <a class="big" href="#training">Employee training</a>
       <a class="big" href="#leaders">Leaderboard</a>
       <a class="big" href="#person/${encodeURIComponent(me)}">My profile · ${L.points(db, me)} pts</a>
+      <a class="big" href="#pet/${encodeURIComponent(me)}">🐶 My virtual dog · 🪙 ${wallet(db, me)}</a>
       <p class="center muted">Signed in as <b>${me}</b>${store.demo ? ' (demo: saves on this phone only)' : ''} · <a href="#" data-act="logout">Log out</a></p>`;
   },
 
@@ -199,7 +226,7 @@ const views = {
   person(id) {
     const who = decodeURIComponent(id || ''), p = db.people?.[who] || {};
     const line = (label, value) => value ? h`<p><b>${label}:</b> ${value}</p>` : '';
-    return h`<div class="row">${avatar({ name: who || '?', photo: p.photo }, 'large')}<div class="grow"><h1>${who}</h1><div class="muted">${p.pronouns}</div></div></div>
+    return h`${pet.tabs(who, 'profile')}<div class="row">${avatar({ name: who || '?', photo: p.photo }, 'large')}<div class="grow"><h1>${who}</h1><div class="muted">${p.pronouns}</div></div></div>
       ${(() => { const given = L.timeouts(db).filter((t) => t.by === who); return given.length ? h`<p><b>Time outs given:</b> ${given.length} (${tallyBy(given, 'dog').map(([id, n]) => h`<a class="tag" href="#dog/${id}">${name(id)} ${n}×</a>`)})</p>` : ''; })()}
       <div class="card">${p.bio || p.pets || p.favorite ? h`${line('Bio', p.bio)}${line('My pets', p.pets)}${line('Favorite thing at work', p.favorite)}` : h`<p class="muted">Nothing here yet.</p>`}</div>
       ${badges(who)}
@@ -211,6 +238,8 @@ const views = {
         <label for="favorite">Favorite thing at work</label><input id="favorite" name="favorite" value="${p.favorite}" maxlength="200">
         <p><button class="primary">Save profile</button></p></form>` : ''}`;
   },
+
+  pet: (id, sub) => pet.view(id, sub),
 
   training(id) {
     const list = db.training || [];
@@ -405,32 +434,34 @@ const download = (filename, text) => {
 
 // ---------- routing and sync ----------
 function render() {
-  const [view, id] = location.hash.slice(1).split('/');
+  const [view, id, sub] = location.hash.slice(1).split('/');
   if (view === 'setup') return setupScreen();
   if (!me) return loginScreen();
   const key = views[view] ? view : 'home';
   bar.hidden = key === 'home';
   bar.innerHTML = h`<nav>${[['', 'Menu'], ['day', 'Day'], ['dogs', 'Dogs'], ['calendar', 'Calendar'], ['photos', 'Photos'], ['training', 'Training'], ['leaders', 'Leaders'], ['updates', 'Updates']].map(([k, label]) => h`<a href="#${k}" class="${k === key ? 'on' : ''}">${label}</a>`)}</nav>`;
   const old = new Map([...app.querySelectorAll('video[data-media]')].map((v) => [v.dataset.media, v]));
-  app.innerHTML = views[key](id);
+  app.innerHTML = views[key](id, sub);
   for (const v of app.querySelectorAll('video[data-media]')) old.get(v.dataset.media) && v.replaceWith(old.get(v.dataset.media)); // keep the viewer's place
   const t = key === 'training' && (db.training || []).find((x) => x.id === id);
   if (t && !L.isOwner(me) && !t.views[me] && !t.media?.type.startsWith('video')) quiet((x) => L.watch(x, me, id), 'opened training');
   shown = JSON.stringify(db); app.dataset.date = L.today();
   loadMedia();
+  pet.mount();
 }
 
 async function sync() {
   if (!me || busy || document.hidden) return;
   try {
     dailyLogin();
+    if (petOps.length) { if (!petTimer) await flushPet(); return; } // the last save failed: try again
     const before = saves, next = await store.load();
     if (busy || saves !== before) return; // a save happened meanwhile; this copy may be older
     db = next;
     // never redraw over something being typed or picked
     const dirty = sheet.open || [...app.querySelectorAll('input,textarea,select')].some((e) => e.type === 'checkbox' ? e.checked !== e.defaultChecked : e.tagName === 'SELECT' ? ![...e.options].some((o) => o.selected && o.defaultSelected) && e.selectedIndex > 0 : e.value !== e.defaultValue);
     const playing = [...app.querySelectorAll('video')].some((v) => !v.paused);
-    if (!dirty && !playing && (JSON.stringify(db) !== shown || app.dataset.date !== L.today())) render();
+    if (!dirty && !playing && !location.hash.startsWith('#pet/') && (JSON.stringify(db) !== shown || app.dataset.date !== L.today())) render();
   } catch (e) { toast(e.message, true); }
 }
 
@@ -450,6 +481,7 @@ function ask(title, body, onOk) {
 }
 
 const actions = {
+  ...pet.actions,
   start: async () => { if (await save((x) => L.startDay(x, me, L.today()), 'start day')) location.hash = 'day'; render(); },
   join: async (b) => { await save((x) => L.joinYard(x, me, L.today(), b.dataset.yard), 'join yard'); render(); },
   leave: async () => { await save((x) => L.leaveYard(x, me, L.today()), 'leave yard'); render(); },
@@ -534,7 +566,7 @@ const actions = {
   },
   async ack(b) { reportAll(); await save((x) => L.acknowledge(x, me, b.dataset.id), 'acknowledged training'); render(); },
   more() { shownPhotos += 30; render(); },
-  logout() { forget(); location.hash = ''; location.reload(); },
+  async logout() { await flushPet(); forget(); location.hash = ''; location.reload(); },
   async demo() { localStorage.setItem('demo', '1'); const who = prompt('Your first name?')?.trim(); if (who) { localStorage.setItem('me', who); await enter(who, Object.assign(demoStore(), { demo: true })); } },
   genpw() {
     const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -564,6 +596,7 @@ const SAVED = ['me', 'cfg', 'uid', 'demo'];
 const forget = () => SAVED.forEach((k) => localStorage.removeItem(k)); // not clear(): that would wipe the demo's data
 
 const forms = {
+  ...pet.forms,
   async login(f) {
     const uid = await userId(f.get('user')), entry = users[uid];
     if (!entry) throw new Error('Wrong name or password');
@@ -654,8 +687,8 @@ for (const type of ['play', 'pause', 'ended', 'timeupdate']) {
     if (type !== 'timeupdate' || Date.now() - (v.reported || 0) > 20000) report(v);
   }, true);
 }
-document.addEventListener('visibilitychange', () => document.hidden && reportAll()); // clicked off
-addEventListener('hashchange', () => { reportAll(); sheet.close(); scrollTo(0, 0); render(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { reportAll(); flushPet(); } }); // clicked off
+addEventListener('hashchange', () => { reportAll(); if (!location.hash.startsWith('#pet/')) flushPet(); sheet.close(); scrollTo(0, 0); render(); });
 document.addEventListener('visibilitychange', sync);
 setInterval(() => app.querySelectorAll('[data-since]').forEach((e) => (e.textContent = L.timeLeft({ at: Number(e.dataset.since), mins: Number(e.dataset.mins) }))), 15000);
 addEventListener('online', sync);

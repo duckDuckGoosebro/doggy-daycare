@@ -1,6 +1,8 @@
 // node test.mjs
 import assert from 'node:assert/strict';
 import * as L from './logic.js';
+import * as P from './pet.js';
+import { drawDog } from './dog-art.js';
 import { lock, unlock, userId, githubStore } from './store.js';
 
 const db = L.empty(), date = '2027-01-01';
@@ -157,6 +159,62 @@ L.checkIn(c, 'A', date, 'Hi', 'middle');
 L.checkIn(c, 'A', date, 'Lo', 'small');
 assert.equal(L.rank(c, date, 'New')[0].yard, 'middle'); // joins the yard with matching energy
 assert.match(L.fit(c, date, 'New', 'small').why.join(), /against a yard/);
+
+// ---------- virtual dog ----------
+const v = L.empty(), H = 36e5, t0 = Date.parse('2027-01-04T09:00');
+for (let i = 1; i <= 9; i++) L.dailyLogin(v, 'Jo', `2027-01-0${i}`); // 90 + streak 25 + 50 + regular 25
+const work = L.points(v, 'Jo');
+assert.equal(P.wallet(v, 'Jo'), work);
+assert.ok(Object.keys(P.BREEDS).length >= 51);
+for (const [name, breed] of Object.entries(P.BREEDS)) for (const grow of [0, 1]) assert.doesNotMatch(String(drawDog(breed, { grow })), /NaN|undefined/, name);
+assert.throws(() => P.ops.use(v, 'Jo', 'water', t0), /Adopt/);
+assert.throws(() => P.ops.adopt(v, 'Jo', { name: 'Rex', breed: 'constructor' }, t0), /Pick a breed/);
+P.ops.adopt(v, 'Jo', { name: ' Rex ', breed: 'Beagle' }, t0);
+assert.throws(() => P.ops.adopt(v, 'Jo', { name: 'Two', breed: 'Pug' }, t0), /already/);
+const rex = v.pets.Jo;
+assert.deepEqual([rex.name, P.stage(rex), P.growth(rex)], ['Rex', 'Puppy', 0]);
+
+P.ops.use(v, 'Jo', 'kibble', t0);
+assert.equal(rex.need.food, 85);
+assert.equal(P.needs(rex, t0 + 5 * H).food, 65);
+assert.equal(P.needs(rex, t0 + 500 * H).food, 5); // a long break never goes below 5
+assert.equal(P.messes(rex, t0 + 500 * H), 3);
+P.ops.use(v, 'Jo', 'kibble', t0);
+assert.throws(() => P.ops.use(v, 'Jo', 'kibble', t0), /full/);
+
+assert.throws(() => P.ops.use(v, 'Jo', 'frisbee', t0), /no frisbee/);
+assert.throws(() => P.ops.equip(v, 'Jo', 'cap', t0), /Buy/);
+assert.throws(() => P.ops.buy(v, 'Jo', 'crown', t0), /more points/);
+assert.throws(() => P.ops.buy(v, 'Jo', 'kibble', t0), /not for sale/);
+P.ops.buy(v, 'Jo', 'cap', t0);
+assert.equal(P.wallet(v, 'Jo'), work - 30);
+assert.equal(L.points(v, 'Jo'), work); // spending leaves the leaderboard alone
+assert.throws(() => P.ops.buy(v, 'Jo', 'cap', t0), /already/);
+P.ops.equip(v, 'Jo', 'cap', t0); assert.equal(rex.wear.hat, 'cap');
+P.ops.equip(v, 'Jo', 'cap', t0); assert.equal(rex.wear.hat, undefined);
+P.ops.buy(v, 'Jo', 'bone', t0);
+P.ops.use(v, 'Jo', 'bone', t0 + 10 * H);
+assert.throws(() => P.ops.use(v, 'Jo', 'bone', t0 + 20 * H), /no bone/);
+
+assert.equal(P.ops.finish(v, 'Jo', 'catch', 20, date, t0), 5);
+assert.throws(() => P.ops.finish(v, 'Jo', 'catch', NaN, date, t0), /Unknown/);
+let wonToday = 5;
+for (let i = 0; i < 9; i++) wonToday += P.ops.finish(v, 'Jo', 'catch', 1e9, date, t0);
+assert.equal(wonToday, P.DAILY_MAX);
+assert.equal(P.ops.finish(v, 'Jo', 'catch', 40, '2027-01-05', t0), 10); // a new day
+
+rex.need.rest = 20; P.ops.sleep(v, 'Jo', true, rex.at);
+assert.throws(() => P.ops.use(v, 'Jo', 'water', rex.at), /asleep/);
+assert.equal(P.isAsleep(rex, rex.at + H), true);
+assert.equal(P.isAsleep(rex, rex.at + 3 * H), false); // rested, so awake
+rex.xp = P.xpFor(P.GROWN_LEVEL);
+assert.deepEqual([P.stage(rex), P.growth(rex)], ['Grown-up dog', 1]);
+
+const bad = (change) => () => P.ops.customize(v, 'Jo', { name: 'Rex', breed: 'Pug', look: { ...P.BREEDS.Pug, ...change } }, t0);
+assert.throws(bad({ c1: 'red;x' }), /color/);
+assert.throws(bad({ ears: 'toString' }), /ears/);
+bad({ size: 99 })();
+assert.equal(rex.look.size, P.RANGES.size[2]);
 
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);

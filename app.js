@@ -72,7 +72,7 @@ function dailyLogin() {
   const had = L.achievements(db, who);
   saves++;
   store.update((x) => { (x.people ||= {})[who] ||= {}; L.dailyLogin(x, who, date); }, `${who}: daily login`) // people: so the training report lists everyone
-    .then((next) => { db = next; saves++; if (fresh && me === who) toast(unlocked(had) || '+10 points for logging in today'); })
+    .then((next) => { db = next; saves++; if (fresh && me === who) toast(unlocked(had) || '+10 points for logging in today'); sync(); }) // sync redraws the new points
     .catch((e) => { counted = ''; toast(e.message, true); });
 }
 
@@ -141,6 +141,7 @@ const views = {
       ${dogville}
       <a class="big" href="#calendar">Calendar</a>
       <a class="big" href="#training">Employee training</a>
+      <a class="big" href="#leaders">Leaderboard</a>
       <a class="big" href="#person/${encodeURIComponent(me)}">My profile · ${L.points(db, me)} pts</a>
       <p class="center muted">Signed in as <b>${me}</b>${store.demo ? ' (demo: saves on this phone only)' : ''} · <a href="#" data-act="logout">Log out</a></p>`;
   },
@@ -191,6 +192,9 @@ const views = {
       <a class="big" href="#new">${icon.add}Create new dog</a>`;
   },
 
+  leaders() {
+    return h`<h1>Leaderboard</h1>${L.leaderboard(db).map((r) => h`<a class="card row ${r.who === me ? 'mine' : ''}" href="#person/${encodeURIComponent(r.who)}"><b class="rank">${['🥇', '🥈', '🥉'][r.rank - 1] || r.rank}</b>${avatar({ name: r.who, photo: db.people?.[r.who]?.photo })}<span class="grow"><b>${r.who}</b><div class="muted">${r.badges} badge${r.badges === 1 ? '' : 's'}</div></span><b>${r.points} pts</b></a>`)}`;
+  },
   person(id) {
     const who = decodeURIComponent(id || ''), p = db.people?.[who] || {};
     const line = (label, value) => value ? h`<p><b>${label}:</b> ${value}</p>` : '';
@@ -404,7 +408,7 @@ function render() {
   if (!me) return loginScreen();
   const key = views[view] ? view : 'home';
   bar.hidden = key === 'home';
-  bar.innerHTML = h`<nav>${[['', 'Menu'], ['day', 'Day'], ['dogs', 'Dogs'], ['calendar', 'Calendar'], ['photos', 'Photos'], ['training', 'Training'], ['updates', 'Updates']].map(([k, label]) => h`<a href="#${k}" class="${k === key ? 'on' : ''}">${label}</a>`)}</nav>`;
+  bar.innerHTML = h`<nav>${[['', 'Menu'], ['day', 'Day'], ['dogs', 'Dogs'], ['calendar', 'Calendar'], ['photos', 'Photos'], ['training', 'Training'], ['leaders', 'Leaders'], ['updates', 'Updates']].map(([k, label]) => h`<a href="#${k}" class="${k === key ? 'on' : ''}">${label}</a>`)}</nav>`;
   const old = new Map([...app.querySelectorAll('video[data-media]')].map((v) => [v.dataset.media, v]));
   app.innerHTML = views[key](id);
   for (const v of app.querySelectorAll('video[data-media]')) old.get(v.dataset.media) && v.replaceWith(old.get(v.dataset.media)); // keep the viewer's place
@@ -503,8 +507,8 @@ const actions = {
   },
   async ack(b) { reportAll(); await save((x) => L.acknowledge(x, me, b.dataset.id), 'acknowledged training'); render(); },
   more() { shownPhotos += 30; render(); },
-  logout() { sessionStorage.clear(); location.hash = ''; location.reload(); },
-  async demo() { sessionStorage.setItem('demo', '1'); const who = prompt('Your first name?')?.trim(); if (who) { sessionStorage.setItem('me', who); await enter(who, Object.assign(demoStore(), { demo: true })); } },
+  logout() { forget(); location.hash = ''; location.reload(); },
+  async demo() { localStorage.setItem('demo', '1'); const who = prompt('Your first name?')?.trim(); if (who) { localStorage.setItem('me', who); await enter(who, Object.assign(demoStore(), { demo: true })); } },
   genpw() {
     const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
     $('#pw').value = Array.from(crypto.getRandomValues(new Uint32Array(15)), (n, i) => (i % 5 === 0 && i ? '-' : '') + abc[n % abc.length]).join('');
@@ -529,12 +533,15 @@ async function prepare(file) {
   return store.upload(file, file.type.includes('quicktime') ? 'mov' : file.type.includes('webm') ? 'webm' : 'mp4');
 }
 
+const SAVED = ['me', 'cfg', 'uid', 'demo'];
+const forget = () => SAVED.forEach((k) => localStorage.removeItem(k)); // not clear(): that would wipe the demo's data
+
 const forms = {
   async login(f) {
-    const entry = users[await userId(f.get('user'))];
+    const uid = await userId(f.get('user')), entry = users[uid];
     if (!entry) throw new Error('Wrong name or password');
     const { name: who, ...cfg } = await unlock(f.get('password'), entry);
-    sessionStorage.setItem('me', who); sessionStorage.setItem('cfg', JSON.stringify(cfg)); // cleared when the tab closes
+    localStorage.setItem('me', who); localStorage.setItem('cfg', JSON.stringify(cfg)); localStorage.setItem('uid', uid);
     await enter(who, githubStore(cfg));
   },
   async setup(f) {
@@ -630,9 +637,13 @@ addEventListener('online', sync);
   try {
     const res = await fetch('users.json', { cache: 'no-store' });
     users = res.ok ? await res.json() : null;
-    const who = sessionStorage.getItem('me'), cfg = sessionStorage.getItem('cfg');
-    if (who && cfg) return await enter(who, githubStore(JSON.parse(cfg)));
-    if (who && !users && sessionStorage.getItem('demo')) return await enter(who, Object.assign(demoStore(), { demo: true }));
-  } catch (e) { toast(e.message, true); }
+    const who = localStorage.getItem('me'), cfg = localStorage.getItem('cfg');
+    if (cfg && users && !users[localStorage.getItem('uid')]) forget(); // that login was removed
+    else if (who && cfg) return await enter(who, githubStore(JSON.parse(cfg)));
+    else if (who && !users && localStorage.getItem('demo')) return await enter(who, Object.assign(demoStore(), { demo: true }));
+  } catch (e) {
+    if (e.message.startsWith('GitHub said 401')) { forget(); me = null; } // the saved token was replaced: log in again
+    toast(e.message, true);
+  }
   render();
 })();

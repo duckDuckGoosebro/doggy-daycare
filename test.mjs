@@ -135,6 +135,10 @@ assert.equal(L.stats(a, 'Jo').profiles, 1);
 assert.equal(L.achievements(a, 'Jo').find((x) => x.id === 'profiles').tier, 1);
 assert.equal(L.points(a, 'Nobody'), 0);
 
+L.saveProfile(a, 'Al', {});
+L.saveProfile(a, 'Bea', {});
+assert.deepEqual(L.leaderboard(a).map((r) => [r.who, r.rank]), [['Jo', 1], ['Al', 2], ['Bea', 2]]);
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

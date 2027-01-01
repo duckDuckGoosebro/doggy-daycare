@@ -321,6 +321,13 @@ export function achievements(db, who) {
 export const points = (db, who) => (db.logins?.[who]?.length || 0) * LOGIN_POINTS +
   achievements(db, who).reduce((sum, a) => sum + TIER_POINTS.slice(0, a.tier).reduce((x, y) => x + y, 0), 0);
 
+export function leaderboard(db) {
+  const rows = [...new Set([...Object.keys(db.people || {}), ...Object.keys(db.logins || {})])]
+    .map((who) => ({ who, points: points(db, who), badges: achievements(db, who).filter((a) => a.tier).length }))
+    .sort((a, b) => b.points - a.points || a.who.localeCompare(b.who));
+  return rows.map((r) => ({ ...r, rank: rows.findIndex((x) => x.points === r.points) + 1 })); // ties share a place
+}
+
 // Only this login may post training. shortcut: checked in the app only; a server would be needed to enforce it against a determined staff member.
 export const isOwner = (who) => who.trim().toLowerCase() === 'austin';
 

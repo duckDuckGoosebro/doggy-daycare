@@ -78,6 +78,12 @@ export function saveDog(db, who, dog) {
   log(db, who, `${isNew ? 'added' : 'updated'} ${name}'s profile`, [dog.id]);
 }
 
+// Only ever writes the caller's own profile.
+export function saveProfile(db, who, profile) {
+  (db.people ||= {})[who] = { ...db.people[who], ...profile };
+  log(db, who, 'updated their profile');
+}
+
 export function addTip(db, who, dogId, text, media) {
   if (!text.trim() && !media) throw new Error('Write a tip or attach a photo or video');
   const dog = db.dogs[dogId];

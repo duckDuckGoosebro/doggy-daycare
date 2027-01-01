@@ -40,6 +40,7 @@ const avatar = (d, cls = '') => d.photo
 const media = (m) => !m ? '' : m.type.startsWith('video')
   ? h`<video class="media" controls playsinline data-media="${JSON.stringify(m)}"></video>`
   : h`<img class="media" alt="" data-media="${JSON.stringify(m)}">`;
+const person = (who) => h`<a href="#person/${encodeURIComponent(who)}">${who}</a>`;
 const dogTag = (id, cls = '') => h`<a class="tag ${cls}" href="#dog/${id}">${name(id)}</a>`;
 const options = (entries, sel) => entries.map(([v, label]) => h`<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${label}</option>`);
 const picks = (field, chosen = [], skip) => {
@@ -47,7 +48,7 @@ const picks = (field, chosen = [], skip) => {
   return h`<div class="picks">${list.length ? list.map((d) => h`<label class="check"><input type="checkbox" name="${field}" value="${d.id}" ${chosen.includes(d.id) ? 'checked' : ''}>${d.name}</label>`) : h`<p class="muted">No other dogs yet</p>`}</div>`;
 };
 const eventList = (list) => list.length
-  ? list.map((e) => h`<div class="card"><b>${e.who}</b> ${e.text}<div class="muted">${when(e.at)}</div></div>`)
+  ? list.map((e) => h`<div class="card"><b>${person(e.who)}</b> ${e.text}<div class="muted">${when(e.at)}</div></div>`)
   : h`<p class="muted">Nothing yet.</p>`;
 
 async function loadMedia() {
@@ -68,6 +69,7 @@ const views = {
       <a class="big" href="#new">${icon.add}Create new dog</a>
       <a class="big" href="#dogs">${icon.view}View dogs</a>
       ${dogville}
+      <a class="big" href="#person/${encodeURIComponent(me)}">My profile</a>
       <p class="center muted">Signed in as <b>${me}</b>${store.demo ? ' (demo: saves on this phone only)' : ''} · <a href="#" data-act="logout">Log out</a></p>`;
   },
 
@@ -87,7 +89,7 @@ const views = {
         return h`<section class="card ${mine === y ? 'mine' : ''}">
           <div class="row between"><h2>${L.YARDS[y]} · ${here.length} dog${here.length === 1 ? '' : 's'}</h2><button class="small" data-act="checkin" data-yard="${y}">+ Add dog</button></div>
           <p class="muted">${L.YARD_HINT[y]}</p>
-          <p>${staff.length ? h`Staff: <b>${staff.join(', ')}</b>` : h`<span class="warn">No staff assigned</span>`}</p>
+          <p>${staff.length ? h`Staff: <b>${staff.map((s, i) => h`${i ? ', ' : ''}${person(s)}`)}</b>` : h`<span class="warn">No staff assigned</span>`}</p>
           ${here.map((x) => {
             const clash = here.filter((o) => (L.friendship(db, x.id, o.id) ?? 100) < 40 && o.id !== x.id);
             return h`<div class="row">${avatar(x)}<a class="grow" href="#dog/${x.id}"><b>${x.name}</b>${x.allergies ? h`<div class="warn">Allergy: ${x.allergies}</div>` : ''}${x.lays ? h`<div class="muted">Likes to lie down</div>` : ''}${clash.length ? h`<div class="warn">⚠ With ${clash.map((c) => c.name).join(', ')}</div>` : ''}</a>
@@ -105,6 +107,20 @@ const views = {
       ${dogs().length ? dogs().map((d) => h`<a class="card row" data-name="${d.name.toLowerCase()}" href="#dog/${d.id}">${avatar(d)}<span class="grow"><b>${d.name}</b><div class="muted">${[d.breed, d.yard && L.YARDS[d.yard]].filter(Boolean).join(' · ')}</div></span></a>`)
         : h`<p>No dogs yet.</p>`}
       <a class="big" href="#new">${icon.add}Create new dog</a>`;
+  },
+
+  person(id) {
+    const who = decodeURIComponent(id || ''), p = db.people?.[who] || {};
+    const line = (label, value) => value ? h`<p><b>${label}:</b> ${value}</p>` : '';
+    return h`<div class="row">${avatar({ name: who || '?', photo: p.photo }, 'large')}<div class="grow"><h1>${who}</h1><div class="muted">${p.pronouns}</div></div></div>
+      <div class="card">${p.bio || p.pets || p.favorite ? h`${line('Bio', p.bio)}${line('My pets', p.pets)}${line('Favorite thing at work', p.favorite)}` : h`<p class="muted">Nothing here yet.</p>`}</div>
+      ${who === me ? h`<h2>Edit my profile</h2><form data-form="profile">
+        <label for="pic">Profile picture</label><input id="pic" type="file" name="file" accept="image/*">
+        <label for="pronouns">Pronouns</label><input id="pronouns" name="pronouns" value="${p.pronouns}" maxlength="40">
+        <label for="bio">Bio</label><textarea id="bio" name="bio" rows="3" maxlength="500">${p.bio}</textarea>
+        <label for="pets">My pets</label><textarea id="pets" name="pets" rows="2" maxlength="300">${p.pets}</textarea>
+        <label for="favorite">Favorite thing at work</label><input id="favorite" name="favorite" value="${p.favorite}" maxlength="200">
+        <p><button class="primary">Save profile</button></p></form>` : ''}`;
   },
 
   new: () => dogForm(),
@@ -127,7 +143,7 @@ const views = {
       <h2>Tips and tricks</h2>
       <form class="card" data-form="tip" data-dog="${id}"><label for="tip">What works with ${d.name}?</label><textarea id="tip" name="text" rows="2"></textarea>
         <label for="tipfile">Photo or video (optional, 25 MB max)</label><input id="tipfile" type="file" name="file" accept="image/*,video/*"><p><button class="primary">Post tip</button></p></form>
-      ${d.tips.map((t) => h`<div class="card"><b>${t.by}</b> <span class="muted">${when(t.at)}</span><div>${t.text}</div>${media(t.media)}</div>`)}
+      ${d.tips.map((t) => h`<div class="card"><b>${person(t.by)}</b> <span class="muted">${when(t.at)}</span><div>${t.text}</div>${media(t.media)}</div>`)}
       <h2>Photos</h2><a class="btn" href="#photos/${id}">Add a photo</a>
       ${together.length ? h`<p>Seen in photos with: ${together.map((x) => dogTag(x))}</p>` : ''}
       ${photos.map(photoCard)}
@@ -333,6 +349,12 @@ const forms = {
     if (photo) dog.photo = photo;
     if (dog.friends.some((x) => dog.avoid.includes(x))) throw new Error('A dog cannot be both a friend and kept apart');
     if (await save((x) => L.saveDog(x, me, dog), `save ${dog.name}`)) location.hash = `dog/${id}`;
+  },
+  async profile(f) {
+    const photo = await prepare(f.get('file')), profile = {};
+    for (const k of ['pronouns', 'bio', 'pets', 'favorite']) profile[k] = f.get(k).trim();
+    if (photo) profile.photo = photo;
+    if (await save((x) => L.saveProfile(x, me, profile), 'profile')) render();
   },
   async tip(f, form) {
     const m = await prepare(f.get('file'));

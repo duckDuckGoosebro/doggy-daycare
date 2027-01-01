@@ -24,6 +24,10 @@ L.moveDog(db, 'B', date, 'Tony', 'top', 'with Rebecca');
 assert.equal(db.days[date].dogs.Tony, 'top');
 assert.match(db.events[0].text, /Tony from Middle to Top: "with Rebecca"/);
 
+L.saveProfile(db, 'A', { bio: 'hi', photo: 'p' });
+L.saveProfile(db, 'A', { bio: 'yo' });
+assert.deepEqual(db.people.A, { bio: 'yo', photo: 'p' });
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

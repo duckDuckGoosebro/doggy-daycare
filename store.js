@@ -36,7 +36,9 @@ export async function gh(cfg, path, opts = {}) {
   if (res.status === 401) throw new Error('The GitHub key no longer works. Ask your admin for a new login');
   return res;
 }
-const fail = async (res) => { throw new Error(`GitHub said ${res.status}: ${(await res.json().catch(() => ({}))).message || res.statusText}`); };
+export const canWrite = async (cfg) => (await gh(cfg, '/git/blobs', { method: 'POST', body: JSON.stringify({ content: 'check' }) })).ok; // an unused blob, no commit
+const fail = async (res) => {
+  if (res.status === 403 && (await res.clone().text()).includes('not accessible')) throw new Error('Saving is blocked: the GitHub token needs Contents set to "Read and write". Tell your admin'); throw new Error(`GitHub said ${res.status}: ${(await res.json().catch(() => ({}))).message || res.statusText}`); };
 
 export function githubStore(cfg) {
   let cache = null, sha = null, etag = null;

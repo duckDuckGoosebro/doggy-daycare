@@ -111,6 +111,49 @@ export function saveProfile(db, who, profile) {
   log(db, who, 'updated their profile');
 }
 
+// Only this login may post training. shortcut: checked in the app only; a server would be needed to enforce it against a determined staff member.
+export const isOwner = (who) => who.trim().toLowerCase() === 'austin';
+
+const item = (db, id) => (db.training || []).find((t) => t.id === id);
+const view = (t, who) => (t.views[who] ||= { opened: Date.now(), ranges: [], pct: 0, done: false });
+
+export function addTraining(db, who, { title, text, media }) {
+  if (!isOwner(who)) throw new Error('Only Austin can post training');
+  if (!title.trim() || (!text.trim() && !media)) throw new Error('Add a title, plus a video, photo or written instructions');
+  (db.training ||= []).unshift({ id: uid(), title: title.trim(), text: text.trim(), media, by: who, at: Date.now(), comments: [], views: {} });
+  log(db, who, `posted training: ${title.trim()}`);
+}
+
+// ranges are the seconds actually played, so skipping ahead does not count
+export function watch(db, who, id, ranges = [], duration = 0) {
+  const t = item(db, id);
+  if (!t) return;
+  const v = view(t, who), merged = [];
+  for (const [a, b] of [...v.ranges, ...ranges].sort((x, y) => x[0] - y[0])) {
+    const last = merged.at(-1);
+    if (last && a <= last[1] + 0.5) last[1] = Math.max(last[1], b);
+    else merged.push([a, b]);
+  }
+  v.ranges = merged;
+  v.last = Date.now();
+  if (Number.isFinite(duration) && duration > 0) v.pct = Math.min(100, Math.round((merged.reduce((sum, [a, b]) => sum + b - a, 0) / duration) * 100));
+  v.done ||= v.pct >= 95;
+}
+
+export function acknowledge(db, who, id) {
+  const t = item(db, id), v = view(t, who);
+  if (v.ack) return;
+  v.ack = Date.now();
+  log(db, who, `acknowledged training: ${t.title}`);
+}
+
+export function comment(db, who, id, text) {
+  if (!text.trim()) throw new Error('Write a comment first');
+  const t = item(db, id);
+  t.comments.push({ by: who, at: Date.now(), text: text.trim() });
+  log(db, who, `commented on training: ${t.title}`);
+}
+
 export function addTip(db, who, dogId, text, media) {
   if (!text.trim() && !media) throw new Error('Write a tip or attach a photo or video');
   const dog = db.dogs[dogId];

@@ -54,6 +54,17 @@ assert.equal(m.days[date].dogs.Brody, undefined);
 assert.match(m.dogs.Brody.history[0].what, /because of Griffin, Teaspoon: "third wheeling"/);
 assert.equal(m.dogs.Griffin.history[0].who, 'Jo');
 
+assert.throws(() => L.addTraining(db, 'Sam', { title: 't', text: 'x' }), /Only Austin/);
+L.addTraining(db, 'Austin', { title: 'Gates', text: '', media: { path: 'v', type: 'video/mp4' } });
+const tid = db.training[0].id;
+L.watch(db, 'Sam', tid, [[0, 10], [90, 100]], 100); // skipped the middle
+assert.deepEqual([db.training[0].views.Sam.pct, db.training[0].views.Sam.done], [20, false]);
+L.watch(db, 'Sam', tid, [[5, 96]], 100);
+assert.equal(db.training[0].views.Sam.done, true);
+L.acknowledge(db, 'Sam', tid);
+assert.ok(db.training[0].views.Sam.ack);
+L.comment(db, 'Sam', tid, 'got it');
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

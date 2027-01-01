@@ -1,5 +1,5 @@
 import * as L from './logic.js';
-import { githubStore, demoStore, lock, unlock, userId, gh } from './store.js';
+import { githubStore, demoStore, lock, unlock, userId, gh, canWrite } from './store.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app'), bar = $('#bar'), sheet = $('#sheet');
@@ -31,14 +31,27 @@ async function save(change, message, ok = 'Saved') {
   finally { busy = false; }
 }
 
+// background saves (watch progress): no "Saving" pop-up
+function quiet(change, message) {
+  saves++;
+  store.update(change, `${me}: ${message}`).then((next) => { db = next; saves++; }).catch((e) => toast(e.message, true));
+}
+function report(v) {
+  if (!me || L.isOwner(me) || !v.played.length) return;
+  const ranges = Array.from({ length: v.played.length }, (_, i) => [v.played.start(i), v.played.end(i)]);
+  v.reported = Date.now();
+  quiet((x) => L.watch(x, me, v.dataset.training, ranges, v.duration), 'watch progress');
+}
+const reportAll = () => app.querySelectorAll('video[data-training]').forEach(report);
+
 const dogs = () => Object.values(db.dogs).sort((a, b) => a.name.localeCompare(b.name));
 const name = (id) => db.dogs[id]?.name || '?';
 const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const avatar = (d, cls = '') => d.photo
   ? h`<img class="avatar ${cls}" data-media="${JSON.stringify(d.photo)}" alt="${d.name}">`
   : h`<span class="avatar ${cls}" aria-hidden="true">${d.name[0].toUpperCase()}</span>`;
-const media = (m) => !m ? '' : m.type.startsWith('video')
-  ? h`<video class="media" controls playsinline data-media="${JSON.stringify(m)}"></video>`
+const media = (m, training) => !m ? '' : m.type.startsWith('video')
+  ? h`<video class="media" controls playsinline data-media="${JSON.stringify(m)}" data-training="${training}"></video>`
   : h`<img class="media" alt="" data-media="${JSON.stringify(m)}">`;
 const person = (who) => h`<a href="#person/${encodeURIComponent(who)}">${who}</a>`;
 const marks = (d) => h`${d.noSmalls ? h`<span class="tag warn">No Smalls</span>` : ''}${d.avoid.length ? h`<span class="tag warn">Not with ${d.avoid.map(name).join(', ')}</span>` : ''}`;
@@ -77,6 +90,7 @@ const views = {
       <a class="big" href="#new">${icon.add}Create new dog</a>
       <a class="big" href="#dogs">${icon.view}View dogs</a>
       ${dogville}
+      <a class="big" href="#training">Employee training</a>
       <a class="big" href="#person/${encodeURIComponent(me)}">My profile</a>
       <p class="center muted">Signed in as <b>${me}</b>${store.demo ? ' (demo: saves on this phone only)' : ''} · <a href="#" data-act="logout">Log out</a></p>`;
   },
@@ -131,6 +145,26 @@ const views = {
         <p><button class="primary">Save profile</button></p></form>` : ''}`;
   },
 
+  training(id) {
+    const list = db.training || [];
+    if (!id) return h`<h1>Employee training</h1>
+      ${L.isOwner(me) ? h`<form class="card" data-form="training"><b>Post new training</b>
+        <label for="title">Title</label><input id="title" name="title" required maxlength="120">
+        <label for="text">Written instructions (optional with a video)</label><textarea id="text" name="text" rows="3"></textarea>
+        <label for="file">Video or photo (25 MB max)</label><input id="file" type="file" name="file" accept="image/*,video/*">
+        <p><button class="primary">Post training</button></p></form>` : ''}
+      ${list.length ? list.map((t) => h`<a class="card row" href="#training/${t.id}"><span class="grow"><b>${t.title}</b><div class="muted">${status(t, t.views[me])}</div></span></a>`) : h`<p>No training posted yet.</p>`}`;
+    const t = list.find((x) => x.id === id);
+    if (!t) return h`<p>Training not found.</p>`;
+    const staff = [...new Set([...Object.keys(db.people || {}), ...Object.keys(t.views)])].filter((w) => !L.isOwner(w)).sort();
+    return h`<h1>${t.title}</h1><p class="muted">Posted by ${t.by} · ${when(t.at)}</p>
+      ${t.text ? h`<div class="card" style="white-space:pre-wrap">${t.text}</div>` : ''}${media(t.media, t.id)}
+      ${L.isOwner(me) ? h`<h2>Who has done it</h2>${staff.length ? staff.map((w) => h`<div class="card"><b>${person(w)}</b><div class="${t.views[w]?.ack ? 'muted' : 'warn'}">${status(t, t.views[w])}</div></div>`) : h`<p class="muted">No staff have logged in yet.</p>`}`
+        : h`<p class="muted">${status(t, t.views[me])}</p>${t.views[me]?.ack ? '' : h`<button class="big" data-act="ack" data-id="${t.id}">I have watched / read this</button>`}`}
+      <h2>Comments</h2>${t.comments.map((c) => h`<div class="card"><b>${person(c.by)}</b> <span class="muted">${when(c.at)}</span><div>${c.text}</div></div>`)}
+      <form data-form="comment" data-id="${t.id}"><label for="c">Add a comment</label><textarea id="c" name="text" rows="2" required></textarea><p><button class="primary">Comment</button></p></form>`;
+  },
+
   new: () => dogForm(),
   edit: (id) => dogForm(db.dogs[id]),
 
@@ -171,6 +205,8 @@ const views = {
 
   updates: () => h`<h1>Updates</h1><p class="muted">Every check-in, move and note, newest first.</p>${eventList(db.events.slice(0, 100))}`,
 };
+
+const status = (t, v) => !v ? 'Not opened' : [t.media?.type.startsWith('video') ? (v.done ? 'Watched the full video' : `Stopped at ${v.pct}% watched`) : 'Opened', v.ack ? 'acknowledged ' + when(v.ack) : 'not acknowledged'].join(' · ');
 
 const photoCard = (p) => h`<div class="card">${media(p.media)}<p>${p.caption}</p><p>${p.dogs.map((x) => dogTag(x))}</p><div class="muted">Uploaded by <b>${person(p.by)}</b> · ${when(p.at)}</div></div>`;
 
@@ -240,8 +276,12 @@ function render() {
   if (!me) return loginScreen();
   const key = views[view] ? view : 'home';
   bar.hidden = key === 'home';
-  bar.innerHTML = h`<nav>${[['', 'Menu'], ['day', 'Day'], ['dogs', 'Dogs'], ['photos', 'Photos'], ['updates', 'Updates']].map(([k, label]) => h`<a href="#${k}" class="${k === key ? 'on' : ''}">${label}</a>`)}</nav>`;
+  bar.innerHTML = h`<nav>${[['', 'Menu'], ['day', 'Day'], ['dogs', 'Dogs'], ['photos', 'Photos'], ['training', 'Training'], ['updates', 'Updates']].map(([k, label]) => h`<a href="#${k}" class="${k === key ? 'on' : ''}">${label}</a>`)}</nav>`;
+  const old = new Map([...app.querySelectorAll('video[data-media]')].map((v) => [v.dataset.media, v]));
   app.innerHTML = views[key](id);
+  for (const v of app.querySelectorAll('video[data-media]')) old.get(v.dataset.media) && v.replaceWith(old.get(v.dataset.media)); // keep the viewer's place
+  const t = key === 'training' && (db.training || []).find((x) => x.id === id);
+  if (t && !L.isOwner(me) && !t.views[me] && !t.media?.type.startsWith('video')) quiet((x) => L.watch(x, me, id), 'opened training');
   shown = JSON.stringify(db); app.dataset.date = L.today();
   loadMedia();
 }
@@ -262,6 +302,7 @@ async function sync() {
 async function enter(who, s) {
   me = who; store = s;
   db = await store.load();
+  if (!db.people?.[me]) quiet((x) => ((x.people ||= {})[me] ||= {}), 'joined'); // so the training report lists everyone
   clearInterval(timer); timer = setInterval(sync, 15000);
   render();
 }
@@ -311,6 +352,7 @@ const actions = {
       (f) => [(x) => L.ratePair(x, me, L.today(), f.get('a'), f.get('b'), !!f.get('good')), 'friendship note']);
   },
   close: () => sheet.close(),
+  async ack(b) { reportAll(); await save((x) => L.acknowledge(x, me, b.dataset.id), 'acknowledged training'); render(); },
   more() { shownPhotos += 30; render(); },
   logout() { sessionStorage.clear(); location.hash = ''; location.reload(); },
   async demo() { sessionStorage.setItem('demo', '1'); const who = prompt('Your first name?')?.trim(); if (who) { sessionStorage.setItem('me', who); await enter(who, Object.assign(demoStore(), { demo: true })); } },
@@ -354,6 +396,7 @@ const forms = {
     if (!res.ok) throw new Error('GitHub could not open that repository with this token');
     const repo = await res.json();
     if (!repo.private) throw new Error('That repository is PUBLIC. Make it private first');
+    if (!(await canWrite(cfg))) throw new Error('That token cannot save. Set Contents to "Read and write"');
     const i = pending.findIndex((p) => p.name.toLowerCase() === who.toLowerCase());
     if (i >= 0) pending.splice(i, 1);
     pending.push({ name: who, password, id: await userId(who), entry: await lock(password, { ...cfg, name: who }) });
@@ -367,6 +410,13 @@ const forms = {
     if (photo) dog.photo = photo;
     if (dog.friends.some((x) => dog.avoid.includes(x))) throw new Error('A dog cannot be both a friend and kept apart');
     if (await save((x) => L.saveDog(x, me, dog), `save ${dog.name}`)) location.hash = `dog/${id}`;
+  },
+  async training(f) {
+    const m = await prepare(f.get('file'));
+    if (await save((x) => L.addTraining(x, me, { title: f.get('title'), text: f.get('text'), media: m }), 'training')) render();
+  },
+  async comment(f, form) {
+    if (await save((x) => L.comment(x, me, form.dataset.id, f.get('text')), 'comment')) { form.reset(); render(); }
   },
   async profile(f) {
     const photo = await prepare(f.get('file')), profile = {};
@@ -410,7 +460,15 @@ document.addEventListener('input', (e) => {
   if (e.target.id !== 'find') return;
   for (const c of app.querySelectorAll('[data-name]')) c.style.display = c.dataset.name.includes(e.target.value.toLowerCase()) ? '' : 'none';
 });
-addEventListener('hashchange', () => { sheet.close(); scrollTo(0, 0); render(); });
+for (const type of ['play', 'pause', 'ended', 'timeupdate']) {
+  document.addEventListener(type, (e) => {
+    const v = e.target;
+    if (!v.dataset?.training) return;
+    if (type !== 'timeupdate' || Date.now() - (v.reported || 0) > 20000) report(v);
+  }, true);
+}
+document.addEventListener('visibilitychange', () => document.hidden && reportAll()); // clicked off
+addEventListener('hashchange', () => { reportAll(); sheet.close(); scrollTo(0, 0); render(); });
 document.addEventListener('visibilitychange', sync);
 addEventListener('online', sync);
 

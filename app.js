@@ -136,6 +136,17 @@ const whosWhere = () => {
   const d = L.day(db, L.today()), here = d && !d.ended ? Object.entries(d.staff) : [];
   return here.length ? h`<div class="card"><b>Who's where</b>${here.map(([who, y]) => h`<div class="row between">${who === me ? h`<span>${who} (you)</span>` : person(who)}<span class="tag">${L.YARDS[y]}</span></div>`)}</div>` : '';
 };
+// only Austin sees these
+const alertCards = () => !L.isOwner(me) ? '' : L.moveAlerts(db).map((a) => h`<div class="card alert" role="alert"><b class="warn">⚠ ${name(a.dog)} was moved ${a.moves.length} times this week</b>
+  ${a.moves.slice(0, 5).map((m) => h`<div class="muted">${m.who}: ${L.YARDS[m.from]} → ${L.YARDS[m.to]} · "${m.why}"</div>`)}
+  <div class="row"><a class="btn small" href="#dog/${a.dog}">Open profile</a><button class="small" data-act="seen" data-dog="${a.dog}">Got it</button></div></div>`);
+// after a move that puts a dog over the limit, tell the person who made it
+const managerCheck = (id) => {
+  const n = L.weekMoves(db, id).length;
+  if (n < L.MOVE_LIMIT) return;
+  sheet.innerHTML = h`<h2>Talk to a manager</h2><p><b>${name(id)}</b> has been moved ${n} times this week.</p>${L.isOwner(me) ? '' : h`<p class="muted">Austin has been alerted.</p>`}<button type="button" class="primary" data-act="close">OK</button>`;
+  sheet.showModal();
+};
 const dogTag = (id, cls = '') => h`<a class="tag ${cls}" href="#dog/${id}">${name(id)}</a>`;
 const options = (entries, sel) => entries.map(([v, label]) => h`<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${label}</option>`);
 const picks = (field, chosen = [], skip) => {
@@ -167,6 +178,7 @@ const views = {
   home() {
     const started = L.day(db, L.today());
     return h`${hero}
+      ${alertCards()}
       ${started ? h`<a class="big" href="#day">${icon.day}View day</a>` : h`<button class="big" data-act="start">${icon.start}Start day</button>`}
       ${whosWhere()}
       <a class="big" href="#new">${icon.add}Create new dog</a>
@@ -180,6 +192,7 @@ const views = {
     if (d.ended) return recapView(date);
     const mine = d.staff[me], out = dogs().filter((x) => !d.dogs[x.id]), tips = L.suggestions(db, date);
     return h`<h1>Today</h1><p class="muted">Started by ${d.startedBy}</p>
+      ${alertCards()}
       ${whosWhere()}
       <p><button class="big primary" data-act="arrive">Check in a dog</button></p>
       <h2>What yard are you in?</h2>
@@ -540,7 +553,7 @@ const actions = {
       <label>Did another dog cause this? (tick any)</label><div class="picks">${causes.map((x) => h`<label class="check"><input type="checkbox" name="cause" value="${x.id}">${x.name}</label>`)}</div>
       <label class="check"><input type="checkbox" name="clash">They did not get along (lowers friendship meter)</label>
       <label for="why">What happened? (required)</label><textarea id="why" name="reason" rows="3" required></textarea>`,
-      (f) => [(x) => L.moveDog(x, me, date, id, f.get('to'), f.get('reason'), f.getAll('cause'), f.has('clash')), 'move dog']);
+      (f) => [(x) => L.moveDog(x, me, date, id, f.get('to'), f.get('reason'), f.getAll('cause'), f.has('clash')), 'move dog', () => f.get('to') !== 'home' && managerCheck(id)]);
   },
   rate(b) {
     if (dogs().length < 2) return toast('Add at least two dogs first', true);
@@ -552,6 +565,7 @@ const actions = {
       (f) => [(x) => L.ratePair(x, me, L.today(), f.get('a'), f.get('b'), !!f.get('good')), 'friendship note']);
   },
   close: () => sheet.close(),
+  async seen(b) { await save((x) => L.seeAlert(x, me, b.dataset.dog), 'saw move alert'); render(); },
   menu() {
     const links = [['#day', '📅', 'Day'], ['#dogs', '🐕', 'Dogs'], ['#calendar', '🗓️', 'Calendar'], ['#photos', '📷', 'Photos'], ['#training', '🎓', 'Training'], ['#leaders', '🏆', 'Leaderboard'], ['#updates', '🔔', 'Updates'],
       [`#person/${encodeURIComponent(me)}`, '👤', 'My profile'], [`#pet/${encodeURIComponent(me)}`, '🐶', 'Virtual dog']];
@@ -678,8 +692,8 @@ const forms = {
     if (await save((x) => uploaded.forEach((m) => L.addPhoto(x, me, m, f.getAll('dogs'), f.get('caption'))), 'photos')) render();
   },
   async sheet(f) {
-    const [change, message] = sheet.onOk(f);
-    if (await save(change, message)) { sheet.close(); render(); }
+    const [change, message, after] = sheet.onOk(f);
+    if (await save(change, message)) { sheet.close(); render(); after?.(); }
   },
 };
 

@@ -245,6 +245,17 @@ assert.deepEqual(makeLevel(42), makeLevel(42)); // everyone gets the same level
 
 assert.deepEqual(P.gameBoard({ pets: { A: { name: 'x', best: { run: 5 } }, B: { name: 'y', best: { run: 9 } }, C: { name: 'z', best: { run: 9 } }, D: { name: 'w', best: {} } } }, 'run').map((r) => [r.who, r.rank]), [['B', 1], ['C', 1], ['A', 3]]);
 
+const w = L.empty();
+L.saveDog(w, 'A', dog('M'));
+for (const [d, to] of [['2026-12-24', 'top'], ['2026-12-30', 'top'], ['2027-01-01', 'small']]) { L.startDay(w, 'A', d); L.checkIn(w, 'A', d, 'M', 'middle'); L.moveDog(w, 'Jo', d, 'M', to, 'rowdy'); }
+assert.equal(L.weekMoves(w, 'M', '2027-01-01').length, 2); // the 24th is over a week ago
+assert.deepEqual(L.moveAlerts(w, '2027-01-01'), []);
+L.moveDog(w, 'Jo', '2027-01-01', 'M', 'middle', 'again');
+assert.equal(L.moveAlerts(w, '2027-01-01')[0].moves.length, 3);
+assert.throws(() => L.seeAlert(w, 'Jo', 'M'), /Austin/);
+w.seenAlerts = { M: Date.now() };
+assert.deepEqual(L.moveAlerts(w, '2027-01-01'), []);
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

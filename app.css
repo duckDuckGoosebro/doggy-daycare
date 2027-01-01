@@ -49,6 +49,7 @@ img.media:not([src]), video.media:not([src]) { min-height: 200px; }
 .cal a.sel { background: var(--ink); color: #fff; }
 .rank { min-width: 28px; text-align: center; font-size: 1.2rem; }
 .row > .grow + b { white-space: nowrap; }
+.card.alert { border: 2.5px solid var(--bad); }
 .medals { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .medals .card { margin: 0; font-size: .9rem; }
 .medal { width: 60px; height: 60px; margin: 0 auto 6px; border-radius: 50%; display: grid; place-items: center; border: 3px solid; }

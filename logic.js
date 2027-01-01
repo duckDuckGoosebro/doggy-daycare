@@ -331,6 +331,25 @@ export function leaderboard(db) {
   return rows.map((r) => ({ ...r, rank: rows.findIndex((x) => x.points === r.points) + 1 })); // ties share a place
 }
 
+// a dog moved between yards this often in seven days needs a manager
+export const MOVE_LIMIT = 3;
+export function weekMoves(db, dogId, date = today()) {
+  const from = today(new Date(Date.parse(`${date}T12:00`) - 6 * 864e5));
+  return Object.entries(db.days).filter(([d]) => d >= from && d <= date)
+    .flatMap(([, d]) => (d.moves || []).filter((m) => m.dog === dogId && m.to !== 'home')).sort((a, b) => b.at - a.at);
+}
+
+// what Austin has not yet marked as seen; a newer move brings a dog back
+export const moveAlerts = (db, date = today()) => Object.keys(db.dogs).flatMap((id) => {
+  const moves = weekMoves(db, id, date);
+  return moves.length >= MOVE_LIMIT && moves[0].at > (db.seenAlerts?.[id] || 0) ? [{ dog: id, moves }] : [];
+});
+
+export function seeAlert(db, who, dogId) {
+  if (!isOwner(who)) throw new Error('Only Austin can clear alerts');
+  (db.seenAlerts ||= {})[dogId] = weekMoves(db, dogId)[0]?.at || Date.now();
+}
+
 // Only this login may post training. shortcut: checked in the app only; a server would be needed to enforce it against a determined staff member.
 export const isOwner = (who) => who.trim().toLowerCase() === 'austin';
 

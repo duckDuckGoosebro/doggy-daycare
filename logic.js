@@ -55,6 +55,13 @@ export function leaveYard(db, who, date) {
 // the yard someone is working in right now, or undefined once they leave or the day ends
 export const onShift = (db, who, date) => { const d = db.days[date]; return d && !d.ended ? d.staff[who] : undefined; };
 
+// dogs who came on at least 2 of the last 20 recorded days, most visits first
+export function regulars(db) {
+  const visits = {};
+  for (const date of Object.keys(db.days).sort().slice(-20)) for (const id of Object.keys({ ...db.days[date].seen, ...db.days[date].dogs })) if (db.dogs[id]) visits[id] = (visits[id] || 0) + 1;
+  return Object.keys(visits).filter((id) => visits[id] > 1).sort((a, b) => visits[b] - visits[a] || db.dogs[a].name.localeCompare(db.dogs[b].name));
+}
+
 export function checkIn(db, who, date, dogId, yard) {
   const d = need(db, date), dog = db.dogs[dogId];
   if (d.dogs[dogId]) return; // someone else already checked them in

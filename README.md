@@ -43,6 +43,7 @@ Removing their line alone is not enough: anyone who has logged in could have kep
 - A dog's game sprite (`look`) is set on its profile. Without one it is made from the breed text, also for two breeds ("lab / pit mix").
 - A dog's age text (or birthday) is read by `lifeOf` in `market.js`: puppies up to 1 year, full size at 2, gray faces from about 6 to 8 (big dogs sooner). It sets the sprite, the walking pace and the price, and counts up by itself.
 - Mutts: `MUTTS` in `pet.js` lists the named ones (pit mixes, doodles and more). Any two breeds can be mixed (`mutt`), with a litter of 6 to pick from.
+- Wheelchair: `look.wheels`, set in the sprite form or by writing "wheelchair" in the breed. It comes off for naps and belly rubs.
 - Points to spend = work points + what the dog earns - what was spent. Spending never changes the leaderboard.
 - Care is saved in batches (about once a minute, or on leaving the page), because every save is a commit and GitHub limits
   how many one token can make per hour.

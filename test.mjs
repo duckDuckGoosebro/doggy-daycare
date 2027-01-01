@@ -36,6 +36,11 @@ L.saveDog(db, 'A', dog('Rebecca', { friends: ['Tony'], yard: 'top' }));
 assert.deepEqual(db.dogs.Tony.avoid, ['Greg']);
 assert.deepEqual(db.dogs.Tony.friends, ['Rebecca']);
 
+{ // regulars: two visits or more, most first; deleted dogs never
+  const r = { dogs: { a: { name: 'Ann' }, b: { name: 'Bo' }, c: { name: 'Cy' } }, days: { '2026-12-01': { dogs: { a: 'top' }, seen: { b: true, gone: true } }, '2026-12-02': { dogs: { a: 'top', b: 'top', gone: 'top' }, seen: { a: true } }, '2026-12-03': { dogs: { b: 'top', c: 'top' } } } };
+  assert.deepEqual(L.regulars(r), ['b', 'a']);
+  assert.deepEqual(L.regulars(L.empty()), []);
+}
 L.startDay(db, 'A', date);
 assert.deepEqual(db.days[date].open, ['small', 'middle']);
 assert.throws(() => L.checkIn(db, 'A', date, 'Tony', 'top'), /not open/);
@@ -279,6 +284,10 @@ assert.deepEqual(coats(dressed('Pit mix', 'brindle')).slice(0, 1), ['brindle']);
 assert.deepEqual(coats(dressed('German Shepherd', 'black and tan')), ['saddle', '#c98b4e', BLACK]);
 assert.deepEqual(coats(dressed('brindle pit')), ['brindle', '#b5793f', '#4a3026']);
 assert.equal(dressed('tricolor beagle').pattern, 'saddle');
+assert.equal(M.guessBreed('old toy poodle'), 'Toy Poodle');
+assert.equal(dressed('Poodle').wheels, undefined);
+assert.equal(P.checkLook(dressed('toy poodle in a wheelchair', 'black')).wheels, 'back');
+assert.equal(P.checkLook({ ...P.BREEDS.Pug, wheels: 'constructor' }).wheels, undefined);
 for (const plain of ['Golden Retriever', 'Beagle', 'Merle Doodle', 'Blue Brindle Pit']) assert.deepEqual(dressed(plain), P.BREEDS[plain], plain);
 for (const text of ['tricolor beagle', 'light brown and white mutt', 'merle', 'red tri aussie', 'constructor', 'black white red gray pug']) P.checkLook(dressed(text));
 assert.deepEqual(M.guessParents('red pit mix'), ['Pit Bull', '']);

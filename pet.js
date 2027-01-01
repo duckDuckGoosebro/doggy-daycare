@@ -8,6 +8,7 @@ export const PATTERNS = { solid: 'One color', belly: 'Light belly', saddle: 'Sad
 export const EARS = { point: 'Pointy', bat: 'Bat', flop: 'Floppy', long: 'Extra long', button: 'Folded', rose: 'Tiny', puff: 'Puffy' };
 export const TAILS = { curl: 'Curled', whip: 'Whip', straight: 'Straight', plume: 'Feathery', stub: 'Stubby', pom: 'Pom-pom' };
 export const EXTRAS = { none: 'None', beard: 'Beard', topknot: 'Topknot', wrinkles: 'Wrinkles', both: 'Beard and topknot' };
+export const WHEELS = { '': 'No', back: 'Yes, back legs rest' };
 export const RANGES = { size: ['Size', 0.6, 1.1, 0.02], leg: ['Leg length', 12, 52, 1], len: ['Body length', 60, 106, 1], h: ['Chubbiness', 30, 54, 1], snout: ['Snout length', 0, 30, 1] };
 
 // name, size, leg, body length, body height, snout, ears, tail, coat, pattern, main color, second, third, extra
@@ -85,6 +86,7 @@ export const BREEDS = Object.fromEntries([
   ['Shih Tzu', 0.68, 16, 70, 40, 1, 'long', 'curl', 'long', 'patches', W, '#a98963', W, 'topknot'],
   ['Siberian Husky', 0.98, 38, 82, 44, 14, 'point', 'plume', 'fluffy', 'belly', '#7a828e', W, W],
   ['Vizsla', 0.96, 44, 80, 38, 18, 'flop', 'straight', 'smooth', 'solid', '#bf6a34', R, R],
+  ['Toy Poodle', 0.62, 30, 66, 38, 12, 'puff', 'pom', 'curly', 'solid', '#f0e2cf', W, W, 'topknot'],
   ['Weimaraner', 1, 46, 82, 40, 20, 'flop', 'straight', 'smooth', 'solid', '#9c9393', S, S],
   ['West Highland Terrier', 0.7, 18, 68, 40, 7, 'point', 'straight', 'wire', 'solid', W, W, W, 'beard'],
   ['Whippet', 0.88, 48, 80, 32, 24, 'rose', 'whip', 'smooth', 'tuxedo', F, W, F],
@@ -135,6 +137,7 @@ const MUTTS = [
   ['Corgidor', 'Corgi', 'Labrador Retriever', 4, paint('tuxedo', K, W, K)], ['Auggie', 'Australian Shepherd', 'Corgi', 4], ['Beagador', 'Beagle', 'Labrador Retriever', 4], ['Jug', 'Jack Russell Terrier', 'Pug', 5, paint('patches', W, T, W)], ['Bugg', 'Boston Terrier', 'Pug', 4], ['Frug', 'French Bulldog', 'Pug', 1, paint('mask', F, K)], ['Texas Heeler', 'Australian Shepherd', 'Australian Cattle Dog', 5], ['Chug', 'Chihuahua', 'Pug', 5, paint('points', K, T, T)],
 ];
 for (const [name, a, b, pup, own] of MUTTS) BREEDS[name] = { ...mutt(a, b, pup), ...own };
+BREEDS['Wheelchair Toy Poodle'] = { ...BREEDS['Toy Poodle'], wheels: 'back' };
 // what an adopted dog is called and looks like: one breed, or a pup from the litter of two
 export function bred(breed, mix, pup = 0) {
   if (!Object.hasOwn(BREEDS, breed) || (mix && !Object.hasOwn(BREEDS, mix)) || !PUPS[pup]) throw new Error('Pick a breed');
@@ -255,6 +258,7 @@ export function checkLook(look) {
   for (const [k, list] of Object.entries(oneOf)) { if (!Object.hasOwn(list, look[k])) throw new Error(`Pick a ${k}`); out[k] = look[k]; }
   for (const k of ['c1', 'c2', 'c3', 'eye']) { if (!/^#[0-9a-f]{6}$/i.test(look[k])) throw new Error('Pick a color'); out[k] = look[k]; }
   for (const [k, [label, lo, hi]] of Object.entries(RANGES)) { if (!Number.isFinite(look[k])) throw new Error(`Set the ${label.toLowerCase()}`); out[k] = clamp(look[k], lo, hi); }
+  if (Object.hasOwn(WHEELS, look.wheels) && look.wheels) out.wheels = look.wheels;
   return out;
 }
 

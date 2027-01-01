@@ -33,6 +33,7 @@ const light = (hex) => [3, 4, 1].reduce((n, k, i) => n + k * parseInt(hex.slice(
 const toward = (hex, to, k) => `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + to * k).toString(16).padStart(2, '0')).join('')}`;
 // a look in the colors the text talks about: "black lab", "red and gray goldendoodle", "blue merle", "light brown and white"
 export function colored(breed, color, look) {
+  if (/wheel/i.test(breed)) look = { ...look, wheels: 'back' }; // "poodle in a wheelchair"
   const named = wordsOf(guessParents(breed).join(' ')), words = [...wordsOf(breed).filter((w) => !named.includes(w)), ...wordsOf(color)], marks = words.find((w) => Object.hasOwn(MARKS, w));
   const colors = [...new Set(words.flatMap((w, i) => (Object.hasOwn(PAINTS, w) ? [{ light: toward(PAINTS[w], 255, 0.35), dark: toward(PAINTS[w], 20, 0.35) }[words[i - 1]] || PAINTS[w]] : [])))].slice(0, 3);
   if (/^tri/.test(marks) && colors.length < 3) colors.splice(0, 3, PAINTS.black, PAINTS.white, PAINTS.red);
@@ -53,7 +54,8 @@ export function colored(breed, color, look) {
 export function guessBreed(text = '') {
   const words = String(text || '').toLowerCase().match(/[a-z]{3,}/g) || [], nick = words.find((w) => Object.hasOwn(NICKNAMES, w));
   const fits = (b) => { const hit = words.filter((w) => !/^(dog|mix|miniature|toy|standard)$/.test(w) && b.toLowerCase().split(' ').includes(w)); return hit.every(isPaint) || !wordsOf(b).every((w) => !isPaint(w) || words.includes(w)) ? 0 : hit.length; }; // "red" alone is no breed, and a plain pit is no Blue Brindle Pit
-  const best = Object.keys(BREEDS).map((b) => [b, fits(b)]).sort((a, b) => b[1] - a[1])[0];
+  if (words.includes('toy') && words.includes('poodle')) return 'Toy Poodle';
+  const best = Object.keys(BREEDS).filter((b) => !BREEDS[b].wheels).map((b) => [b, fits(b)]).sort((a, b) => b[1] - a[1])[0];
   return best[1] > (nick ? 1 : 0) ? best[0] : nick && NICKNAMES[nick];
 }
 // "lab / pit mix" has two parents. Words like "miniature" alone never make a second one

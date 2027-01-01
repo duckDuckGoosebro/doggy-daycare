@@ -356,6 +356,11 @@ function stack(spec, view, col, beat) {
 export function renderDog(look, { wear = {}, grow = 1, old = 0, key = JSON.stringify([look, wear, grow, old]) } = {}, anim = 'idle', frame = 0) {
   const [frames, fps, poser] = ANIMS[anim], t = frame / frames, pose = { view: 'side', col: 0, hind: 0, front: 0, head: [0, 0], swing: NO, up: NO, tail: 0, air: 0, turn: 0, ...poser(t, frame) };
   if (old > 0.6 && pose.view === 'side' && pose.head[1] < 3 && !pose.air) { pose.head = [pose.head[0], pose.head[1] + 3]; pose.tail += 0.5; } // a tired old dog carries head and tail lower
+  const cart = look.wheels && anim !== 'sleep' && anim !== 'roll'; // the wheelchair comes off for naps and belly rubs
+  if (look.wheels) { // the back legs never carry, step or kick
+    if (cart) { pose.hind = min(pose.hind, 0); if (anim === 'beg') pose.front = -7; } else if (!pose.over) Object.assign(pose, { hind: max(pose.hind, 13), front: max(pose.front, 13), lie: true });
+    const [nf, , ff] = pose.swing, [a, , b] = pose.up; pose.swing = [nf, cart ? -14 : 0, ff, cart ? -12 : 0]; pose.up = [a, cart ? 6 : 0, b, cart ? 8 : 0];
+  }
   const { L, anchor: A } = stack({ look, wear, grow, old, key }, pose.view, pose.col, floor((frame / fps) * 6) % 4), side = pose.view === 'side', out = layer();
   const put = (x, y, c) => { if (x >= 0 && y >= 0 && x < W && y < H) out[y * W + x] = c; };
   const lay = (src, dx = 0, dy = 0) => { if (!src) return; dx = round(dx); dy = round(dy); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = src[y * W + x]; if (c) put(x + dx, y + dy, c); } };
@@ -404,6 +409,27 @@ export function renderDog(look, { wear = {}, grow = 1, old = 0, key = JSON.strin
     if (pose.view === 'back') { lay(L.head, hdx, hdy); lay(L.over, 0, s); lay(L.tail, 0, s); lay(L.tailTop, 0, s); } else { lay(L.head, hdx, hdy); face(hdx, hdy); }
   }
 
+  function wheelchair() {
+    const metal = (n) => tone('#9aa3b2', n), tire = flat('#2b2a33'), dog = out.slice();
+    const wheel = (cx, cy, r, wide, behind) => { // wide: how round it looks, 1 from the side
+      const turn = ['walk', 'run'].includes(anim) ? t * TAU / 4 : 0.4; // four spokes: a quarter turn loops
+      for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) {
+        const d = hypot(u / wide, v), i = (cy + v) * W + cx + u; if (d > r + 0.4 || (behind && dog[i])) continue;
+        const spoke = wide === 1 && abs(Math.sin((Math.atan2(v, u) - turn) * 2)) * d < 1.7;
+        if (d > r - 2.6 || wide < 1) out[i] = wide < 1 && abs(u) < 1 && abs(v) < r - 3 ? metal(3) : tire; else if (d > r - 4) out[i] = metal(behind ? 2 : 5); else if (d < 3) out[i] = d < 1.5 ? metal(6) : A.ink; else if (spoke) out[i] = metal(behind ? 2 : 4);
+      }
+    };
+    const bar = (x0, y0, x1, y1, color) => { const n = ceil(hypot(x1 - x0, y1 - y0)); for (const rim of [1, 0]) for (let i = 0; i <= n; i++) for (let v = -1 - rim; v <= 1 + rim; v++) for (let u = -1 - rim; u <= 1 + rim; u++) { const X = round(mix(x0, x1, i / n)) + u, Y = round(mix(y0, y1, i / n)) + v; if (abs(u) + abs(v) < 2 + rim) out[Y * W + X] = rim ? A.ink : color(v < 0 ? 5 : v ? 2 : 4); } };
+    if (!side) { const r = 15, half = round(A.head ? A.head[0] : W / 2); if (pose.view === 'back') for (let i = (GROUND - 9) * W; i < out.length; i++) out[i] = i < (GROUND - 8) * W && out[i] ? A.ink : 0; // the back feet hang off the ground
+      bar(half - 25, GROUND - r, half + 25, GROUND - r, metal); if (pose.view === 'front') for (let i = 0; i < out.length; i++) out[i] = dog[i] || out[i];
+      for (const d of [-1, 1]) wheel(half + d * 25, GROUND - r, r, 0.3, pose.view === 'front'); return; }
+    const at = (src, hip) => { let n = 0, sum = 0; for (let x = 0; x < W; x++) if (src[(hip + 2) * W + x]) { n++; sum += x; } return n ? round(sum / n) : OX + 30; };
+    const hip = at(L.nh, A.hips[0]), shoulder = at(L.nf, A.hips[1]) - 9, r = round(clamp((GROUND - A.hips[0] - A.short) * 0.62, 11, 17)), cy = GROUND - r, y0 = round(A.hips[0] + hind) - 7, y1 = round(A.hips[1] + fore) - 9;
+    wheel(hip + 7, cy - 1, r - 1, 1, true);
+    const lower = round((hind + fore * 2) / 3); for (let y = lower; y < H; y++) for (let x = shoulder - 2; x <= shoulder + 2; x++) { const i = y * W + x, b = L.body[i - lower * W]; if (dog[i] && b && b !== A.ink && b !== A.ink2 && !L.head[i - round(pose.head[1] + fore) * W - round(pose.head[0])]) out[i] = abs(x - shoulder) > 1 ? flat('#8e2230') : tone('#d8404e', 4); } // chest strap
+    bar(hip, cy, hip, y0, metal); bar(hip - 9, y0, shoulder, y1, metal);
+    wheel(hip, cy, r, 1);
+  }
   function face(dx, dy) {
     if (pose.view === 'back') return;
     dx = round(dx); dy = round(dy);
@@ -432,6 +458,8 @@ export function renderDog(look, { wear = {}, grow = 1, old = 0, key = JSON.strin
   for (let i = W; i < out.length - W; i++) if (out[i] && SIDES.every(([a, b]) => { const c = out[i + a + b * W]; return (c & 255) + (c >> 8 & 255) + (c >> 16 & 255) < 215; }) && (out[i] & 255) > 120 && out[i] !== 0xffffffff) out[i] = A.ink; // a lone dot caught in the outline
   const around = [1, -1, W, -W, W + 1, W - 1, 1 - W, -W - 1]; // points of outline that stick out on their own
   for (let pass = 0; pass < 4; pass++) { const spur = []; for (let i = W + 1; i < out.length - W - 1; i++) if ((out[i] === A.ink || out[i] === A.ink2) && around.filter((o) => out[i + o]).length < 3) spur.push(i); for (const i of spur) out[i] = 0; if (!spur.length) break; }
+
+  if (cart) wheelchair();
 
   // ---------- turning over, leaving the ground, size and shadow ----------
   const res = new Uint32Array(W * H), mid = OX + 54;

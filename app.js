@@ -155,6 +155,7 @@ const picks = (field, chosen = [], skip) => {
   const list = dogs().filter((d) => d.id !== skip);
   return h`<div class="picks">${list.length ? list.map((d) => h`<label class="check"><input type="checkbox" name="${field}" value="${d.id}" ${chosen.includes(d.id) ? 'checked' : ''}>${d.name}</label>`) : h`<p class="muted">No other dogs yet</p>`}</div>`;
 };
+const findDog = h`<input type="search" id="find" placeholder="Search by name" aria-label="Search dogs by name">`; // hides every [data-name] around it that does not match
 const eventList = (list) => list.length
   ? list.map((e) => h`<div class="card"><b>${person(e.who)}</b> ${e.text}<div class="muted">${when(e.at)}</div></div>`)
   : h`<p class="muted">Nothing yet.</p>`;
@@ -169,7 +170,7 @@ const lazy = new IntersectionObserver((seen) => {
 }, { rootMargin: '400px' });
 function loadMedia() {
   lazy.disconnect();
-  for (const el of app.querySelectorAll('[data-media]:not([src])')) lazy.observe(el);
+  for (const el of document.querySelectorAll('[data-media]:not([src])')) lazy.observe(el);
 }
 
 // ---------- screens ----------
@@ -231,7 +232,7 @@ const views = {
   calendar: (arg) => calendarView(arg),
 
   dogs() {
-    return h`<h1>Dogs (${dogs().length})</h1><input type="search" id="find" placeholder="Search by name" aria-label="Search dogs by name">
+    return h`<h1>Dogs (${dogs().length})</h1>${findDog}
       <p><a class="btn" href="#pet/${encodeURIComponent(me)}/market">Buy, sell and trade dogs</a></p>
       ${dogs().length ? dogs().map((d, i) => h`<a class="card row" data-name="${d.name.toLowerCase()}" href="#dog/${d.id}"><b class="rank">${i + 1}</b>${avatar(d)}<span class="grow"><b>${d.name}</b><div class="muted">${[d.breed, L.yardsOf(d).map((y) => L.YARDS[y]).join(', ')].filter(Boolean).join(' · ')}</div>${marks(d)}${d.createdBy ? h`<div class="muted">Created by ${d.createdBy}</div>` : ''}</span><span class="tag">${ownerOf(db, d.id) || `${worth(db, d.id).price} pts`}</span></a>`)
         : h`<p>No dogs yet.</p>`}
@@ -400,8 +401,8 @@ function dogForm(d) {
     <label for="name">Name</label><input id="name" name="name" value="${v.name}" required>
     <label for="pic">Profile photo</label><input id="pic" type="file" name="file" accept="image/*">
     ${text('breed', 'Breed (for a mutt, type both: "lab / pit mix")')}<label for="color">Coat colors</label><input id="color" name="color" value="${v.color}" placeholder="black, red and gray, blue merle…"><label for="age">Age or birthday</label><input id="age" name="age" value="${ageText(v)}" placeholder="7 years, 5 months or 4/20/2021"><p class="muted">The game draws them at this age: small puppies, full size from about 2 years, gray faces when old. They get older by themselves.</p>
-    <h2 id="sprite">Their game sprite</h2><p class="muted">Made from the breed, colors and age above, and used in the game and the dog market. Not quite them? Pick another dog, then a coat, or change any part.</p>
-    ${spriteForm(lookOf(v), {}, v.age, h`<label for="find">Pick the dog that looks most like them</label>${spriteCards('l-sprite')}${mixForm(...guessParents(v.breed))}`)}
+    <h2 id="sprite">Their game sprite</h2><p class="muted">You can skip this: they get the basic sprite of their breed, in the colors and age above. It shows in the game and the dog market, and you can change it any time.</p>
+    ${spriteForm(lookOf(d || { breed: 'Mixed breed' }), {}, v.age, h`<label for="find">Pick the dog that looks most like them</label>${spriteCards('l-sprite')}${mixForm(...guessParents(v.breed))}`, location.hash.endsWith('/sprite'))}
     <label for="size">Size</label><select id="size" name="size">${options([['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], v.size)}</select>
     <label for="energy">Energy</label><select id="energy" name="energy">${options([[1, '1 - very mellow'], [2, '2 - relaxed'], [3, '3 - balanced'], [4, '4 - excitable'], [5, '5 - wild']], v.energy)}</select>
     <label>Does well in (tick all that fit)</label><div class="picks">${Object.entries(L.YARDS).map(([y, label]) => h`<label class="check"><input type="checkbox" name="yards" value="${y}" ${L.yardsOf(v).includes(y) ? 'checked' : ''}>${label}</label>`)}</div>
@@ -509,6 +510,7 @@ function ask(title, body, onOk) {
   sheet.innerHTML = h`<form data-form="sheet"><h2>${title}</h2>${body}<div class="row"><button class="primary">Save</button><button type="button" data-act="close">Cancel</button></div></form>`;
   sheet.onOk = onOk;
   sheet.showModal();
+  loadMedia();
 }
 
 const actions = {
@@ -525,8 +527,12 @@ const actions = {
   arrive() {
     const d = L.day(db, L.today()), out = dogs().filter((x) => !d.dogs[x.id]);
     if (!out.length) return toast(dogs().length ? 'Every dog is already checked in' : 'Create a dog first', true);
-    sheet.innerHTML = h`<h2>Who just arrived?</h2><div class="picks">${out.map((x) => h`<p><button type="button" class="small" data-act="match" data-dog="${x.id}">${x.name} · energy ${L.energyOf(x)}</button></p>`)}</div><button type="button" data-act="close">Cancel</button>`;
+    const top = L.regulars(db).filter((id) => !d.dogs[id]).slice(0, 12).map((id) => db.dogs[id]), rest = out.filter((x) => !top.includes(x));
+    const pick = (x) => h`<button type="button" data-act="match" data-dog="${x.id}" data-name="${x.name.toLowerCase()}">${avatar(x)}<b>${x.name}</b><span class="muted">Energy ${L.energyOf(x)}</span></button>`;
+    sheet.innerHTML = h`<div class="row between"><h2>Who just arrived?</h2><button type="button" data-act="close" aria-label="Close">✕</button></div>${findDog}
+      ${top.length ? h`<h3>Regulars</h3><div class="arrivals">${top.map(pick)}</div>` : ''}${rest.length ? h`<h3>${top.length ? 'Everyone else' : 'All dogs'}</h3><div class="arrivals">${rest.map(pick)}</div>` : ''}`;
     sheet.showModal();
+    loadMedia();
   },
   match(b) {
     const id = b.dataset.dog, date = L.today(), list = L.rank(db, date, id), d = L.day(db, date);
@@ -544,9 +550,9 @@ const actions = {
   checkin(b) {
     const yard = b.dataset.yard, d = L.day(db, L.today()), out = dogs().filter((x) => !d.dogs[x.id]);
     if (!out.length) return toast(dogs().length ? 'Every dog is already checked in' : 'Create a dog first', true);
-    ask(`Add dogs to ${L.YARDS[yard]}`, h`${meterBox(yard)}<div class="picks">${out.map((x) => {
+    ask(`Add dogs to ${L.YARDS[yard]}`, h`${meterBox(yard)}${findDog}<div class="picks">${out.map((x) => {
       const no = L.blocked(db, L.today(), x.id, yard), best = L.rank(db, L.today(), x.id)[0];
-      return h`<label class="check"><input type="checkbox" name="dogs" value="${x.id}" ${no ? 'disabled' : ''}><span>${x.name} <span class="muted">energy ${L.energyOf(x)}</span>${no ? h` <span class="warn">${no}</span>` : best?.score > 0 && best.yard !== yard ? h` <span class="muted">(suggest ${L.YARDS[best.yard]})</span>` : ''}</span></label>`;
+      return h`<label class="check" data-name="${x.name.toLowerCase()}"><input type="checkbox" name="dogs" value="${x.id}" ${no ? 'disabled' : ''}>${avatar(x)}<span>${x.name} <span class="muted">energy ${L.energyOf(x)}</span>${no ? h` <span class="warn">${no}</span>` : best?.score > 0 && best.yard !== yard ? h` <span class="muted">(suggest ${L.YARDS[best.yard]})</span>` : ''}</span></label>`;
     })}</div>`, (f) => {
       const ids = f.getAll('dogs'), date = L.today();
       if (!ids.length) throw new Error('Pick at least one dog');
@@ -725,9 +731,10 @@ document.addEventListener('submit', async (e) => {
   try { await forms[form.dataset.form](new FormData(form), form); } catch (err) { toast(err.message, true); }
   if (button) button.disabled = false;
 });
+document.addEventListener('keydown', (e) => { if (e.target.id === 'find' && e.key === 'Enter') e.preventDefault(); }); // searching must not save the form
 document.addEventListener('input', (e) => {
   if (e.target.id !== 'find') return;
-  for (const c of app.querySelectorAll('[data-name]')) c.style.display = c.dataset.name.includes(e.target.value.toLowerCase()) ? '' : 'none';
+  for (const c of (e.target.closest('dialog') || app).querySelectorAll('[data-name]')) c.style.display = c.dataset.name.includes(e.target.value.trim().toLowerCase()) ? '' : 'none';
 });
 for (const type of ['play', 'pause', 'ended', 'timeupdate']) {
   document.addEventListener(type, (e) => {

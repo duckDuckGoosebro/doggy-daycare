@@ -13,7 +13,7 @@ const gameArt = { puzzle: 'cushion', walk: 'leash', catch: 'drumstick', run: 'co
 const begging = { food: 'is hungry', water: 'is thirsty', fun: 'wants to play', clean: 'needs a bath', rest: 'is sleepy', love: 'wants some love' };
 const TIERS = ['Locked', 'Bronze', 'Silver', 'Gold'];
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
-const LOOKS = ['coat', 'pattern', 'ears', 'tail', 'extra', 'c1', 'c2', 'c3', 'eye'];
+const LOOKS = ['coat', 'pattern', 'ears', 'tail', 'extra', 'wheels', 'c1', 'c2', 'c3', 'eye'];
 
 // ---------- the sprite maker, shared by the virtual dog and the day care profiles. Every field starts with l- ----------
 const pickOne = (k, label, list, v) => h`<div><label for="l-${k}">${label}</label><select id="l-${k}" name="l-${k}">${Object.entries(list).map(([id, text]) => h`<option value="${id}" ${id === v ? 'selected' : ''}>${text}</option>`)}</select></div>`;
@@ -23,13 +23,16 @@ const preview = (look, wear, age) => { // a day care dog (with an age) is shown 
   return h`${now.label && now.stage === 'Puppy' ? today : figure(look, { grow: 0, wear }, 'As a puppy')}${now.label && now.stage !== 'Puppy' ? today : figure(look, { wear }, 'All grown up')}`;
 };
 const coat = (look, { name, ...paint }) => ({ ...look, ...paint });
-export const spriteForm = (look, wear, age, picker = '') => h`<div class="preview" id="preview">${preview(look, wear, age)}</div>${picker}
-  <label>Coat color (${M.COLORS.length} to pick from)</label><div class="coats">${M.COLORS.map((c, i) => h`<label><input type="radio" name="l-paint" value="${i}" ${['pattern', 'c1', 'c2', 'c3'].every((k) => look[k] === c[k]) ? 'checked' : ''}>${drawDog(coat(look, c), { still: true })}<span>${c.name}</span></label>`)}</div>
+export const spriteForm = (look, wear, age, picker, open) => {
+  const parts = h`${picker || ''}<label>Coat color (${M.COLORS.length} to pick from)</label><div class="coats">${M.COLORS.map((c, i) => h`<label><input type="radio" name="l-paint" value="${i}" ${['pattern', 'c1', 'c2', 'c3'].every((k) => look[k] === c[k]) ? 'checked' : ''}>${drawDog(coat(look, c), { still: true })}<span>${c.name}</span></label>`)}</div>
+  ${pickOne('wheels', 'Uses a wheelchair', P.WHEELS, look.wheels || '')}
   <p><button type="button" data-act="pet-random">${sprite('sparkle')} Surprise me</button></p>
   <details><summary>Fine-tune every part</summary>
   <div class="two">${pickOne('coat', 'Fur', P.COATS, look.coat)}${pickOne('pattern', 'Markings', P.PATTERNS, look.pattern)}${pickOne('ears', 'Ears', P.EARS, look.ears)}${pickOne('tail', 'Tail', P.TAILS, look.tail)}${pickOne('extra', 'Extras', P.EXTRAS, look.extra)}</div>
   <div class="colors">${[['c1', 'Main color'], ['c2', 'Markings'], ['c3', 'Accent'], ['eye', 'Eyes']].map(([k, label]) => h`<label>${label}<input type="color" name="l-${k}" value="${look[k]}"></label>`)}</div>
   ${Object.entries(P.RANGES).map(([k, [label, lo, hi, step]]) => h`<label for="l-${k}">${label}</label><input id="l-${k}" type="range" name="l-${k}" min="${lo}" max="${hi}" step="${step}" value="${look[k]}">`)}</details>`;
+  return h`<div class="preview" id="preview">${preview(look, wear, age)}</div>${picker ? h`<details ${open ? 'open' : ''}><summary>Change the sprite (optional)</summary>${parts}</details>` : parts}`;
+};
 export const readLook = (form) => {
   const f = new FormData(form), out = Object.fromEntries(LOOKS.map((k) => [k, f.get(`l-${k}`)]));
   for (const k of Object.keys(P.RANGES)) out[k] = Number(f.get(`l-${k}`));
@@ -48,7 +51,6 @@ export function mountSprite(form, parents, wear = {}) {
     if (e.target.name === 'l-sprite') fill(form, P.BREEDS[e.target.value]);
     if (e.target.name?.startsWith('l-') || e.target.name === 'age') showLook(form, wear);
   });
-  form.querySelector('#find')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); }); // searching must not save the form
   form.addEventListener('change', (e) => { // the coat gallery follows once the choice is made
     if (e.target.name?.startsWith('l-') && e.target.name !== 'l-paint') showLook(form, wear, true);
   });

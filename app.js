@@ -243,7 +243,8 @@ const views = {
     const meters = dogs().map((o) => [o, o.id === id ? null : L.friendship(db, id, o.id)]).filter(([, f]) => f !== null).sort((a, b) => b[1] - a[1]);
     return h`<div class="row">${avatar(d, 'large')}<div class="grow"><h1>${d.name}</h1><div class="muted">${[d.breed, d.age, d.size === 'small' ? 'Small' : d.size === 'large' ? 'Large' : 'Medium'].filter(Boolean).join(' · ')}</div></div></div>
       ${d.createdBy ? h`<p>Created by <b>${person(d.createdBy)}</b> <span class="muted">${when(d.createdAt)}</span>${helpers.length ? h`<br>Added to by ${helpers.map((w, i) => h`${i ? ', ' : ''}<b>${person(w)}</b>`)}` : ''}</p>` : ''}
-      <p><span class="tag">Energy ${L.energyOf(d)}/5</span>${L.yardsOf(d).map((y) => h`<span class="tag">Does well in ${L.YARDS[y]}</span>`)}${d.shy ? h`<span class="tag">Shy</span>` : ''}${d.noSmalls ? h`<span class="tag warn">Can't go into Smalls</span>` : ''}${d.lays ? h`<span class="tag">Likes to lie down</span>` : ''}</p>
+      <p><span class="tag">Energy ${L.energyOf(d)}/5</span>${L.yardsOf(d).map((y) => h`<span class="tag">Does well in ${L.YARDS[y]}</span>`)}${d.best ? h`<span class="tag"><b>★ BEST in ${L.YARDS[d.best]}</b></span>` : ''}${d.shy ? h`<span class="tag">Shy</span>` : ''}${d.noSmalls ? h`<span class="tag warn">Can't go into Smalls</span>` : ''}${d.lays ? h`<span class="tag">Likes to lie down</span>` : ''}</p>
+      <p><button class="small primary" data-act="best" data-dog="${id}">★ Find their BEST yard</button></p>
       <div class="card">${d.allergies ? h`<p class="warn">Allergies: ${d.allergies}</p>` : h`<p>No allergies listed</p>`}${d.tricks ? h`<p><b>Tricks:</b> ${d.tricks}</p>` : ''}${d.notes ? h`<p><b>Notes:</b> ${d.notes}</p>` : ''}</div>
       <a class="btn" href="#edit/${id}">Edit profile</a>
       <h2>Energy: ${L.energyOf(d)}/5</h2><p class="muted">How are they with you? Most votes wins.</p>
@@ -485,6 +486,12 @@ const actions = {
       (f) => [(x) => L.ratePair(x, me, L.today(), f.get('a'), f.get('b'), !!f.get('good')), 'friendship note']);
   },
   close: () => sheet.close(),
+  best(b) {
+    const id = b.dataset.dog, list = L.bestYard(db, id);
+    ask(`BEST yard for ${name(id)}`, h`${list.map((r, i) => h`<label class="card check"><input type="radio" name="yard" value="${r.yard}" ${i === 0 ? 'checked' : ''}><span><b>${L.YARDS[r.yard]}</b>${i === 0 ? ' · top pick' : ''}<div class="muted">${r.why.length ? r.why.join(' · ') : 'nothing known yet'}</div></span></label>`)}
+      <p class="muted">Based on their profile, past days and friends. Save to mark it on their profile.</p>`,
+      (f) => [(x) => L.setBest(x, me, id, f.get('yard')), 'best yard']);
+  },
   // one tap, no reason needed; "+ Add dog" brings them back if it was a mistake
   async gohome(b) { await save((x) => L.moveDog(x, me, L.today(), b.dataset.dog, 'home', 'Went home'), 'went home', `${name(b.dataset.dog)} went home`); render(); },
   async vote(b) { await save((x) => L.voteEnergy(x, me, b.dataset.dog, Number(b.dataset.level)), 'energy vote'); render(); },

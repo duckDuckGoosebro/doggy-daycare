@@ -407,6 +407,7 @@ export function friendship(db, a, b) {
 export function fit(db, date, dogId, yard) {
   const dog = db.dogs[dogId], why = [];
   let score = 0;
+  if (dog.best === yard) { score += 20; why.push(`marked BEST in ${YARDS[yard]}`); }
   if (yardsOf(dog).includes(yard)) { score += 30; why.push(`usually does best in ${YARDS[yard]}`); }
   const wants = dog.size === 'small' || dog.shy ? 'small' : energyOf(dog) >= 4 ? 'middle' : 'top';
   if (wants === yard) { score += 15; why.push('size and energy match'); }
@@ -429,6 +430,40 @@ export function fit(db, date, dogId, yard) {
 
 export const rank = (db, date, dogId) =>
   (day(db, date)?.open || ['small', 'middle']).filter((y) => !blocked(db, date, dogId, y)).map((y) => fit(db, date, dogId, y)).sort((a, b) => b.score - a.score);
+
+// the all-round best yard, whoever is here today: the dog's own record plus where friends and foes usually are
+export function bestYard(db, dogId) {
+  const dog = db.dogs[dogId], past = learned(db).yards;
+  const homes = (id) => {
+    const good = Object.entries(past[id] || {}).filter(([, n]) => n.good > n.rough).map(([y]) => y);
+    return good.length ? good : yardsOf(db.dogs[id]);
+  };
+  const others = Object.values(db.dogs).filter((o) => o.id !== dogId).map((o) => {
+    const apart = dog.avoid.includes(o.id) || o.avoid.includes(dogId);
+    return { o, apart, f: apart ? 10 : friendship(db, dogId, o.id) ?? friendship(db, o.id, dogId), yards: homes(o.id) };
+  }).filter((x) => x.f !== null && (x.f >= 60 || x.f < 40));
+  return Object.keys(YARDS).filter((y) => !(y === 'small' && dog.noSmalls)).map((yard) => {
+    const r = fit(db, '', dogId, yard), friends = [], foes = [];
+    let bonus = 0;
+    for (const { o, apart, f, yards } of others) {
+      if (!yards.includes(yard)) continue;
+      if (f >= 60) { bonus += (f - 50) / 2 / yards.length; friends.push(o.name); }
+      else { r.score -= apart ? 100 : 60 - f; foes.push(o.name); }
+    }
+    r.score += Math.min(bonus, 45); // a big friend group helps, but cannot outweigh everything else
+    if (friends.length) r.why.push(`friends usually there: ${friends.join(', ')}`);
+    if (foes.length) r.why.push(`⚠ usually there and does not get along: ${foes.join(', ')}`);
+    return r;
+  }).sort((a, b) => b.score - a.score);
+}
+
+export function setBest(db, who, dogId, yard) {
+  const dog = db.dogs[dogId];
+  if (!YARDS[yard] || (yard === 'small' && dog.noSmalls)) throw new Error('Pick a yard this dog can go in');
+  dog.best = yard;
+  credit(dog, who, `set their best yard to ${YARDS[yard]}`);
+  log(db, who, `set ${dog.name}'s best yard to ${YARDS[yard]}`, [dogId]);
+}
 
 export function suggestions(db, date) {
   return Object.entries(day(db, date)?.dogs || {}).flatMap(([id, yard]) => {

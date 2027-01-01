@@ -139,6 +139,17 @@ L.saveProfile(a, 'Al', {});
 L.saveProfile(a, 'Bea', {});
 assert.deepEqual(L.leaderboard(a).map((r) => [r.who, r.rank]), [['Jo', 1], ['Al', 2], ['Bea', 2]]);
 
+const b = L.empty();
+L.saveDog(b, 'A', dog('Me'));
+L.saveDog(b, 'A', dog('Pal', { yards: ['middle'] }));
+L.saveDog(b, 'A', dog('Foe', { yards: ['top'] }));
+b.dogs.Me.friends = ['Pal']; b.dogs.Me.avoid = ['Foe'];
+assert.equal(L.bestYard(b, 'Me')[0].yard, 'middle'); // follows the friend, away from the foe
+assert.equal(L.bestYard(b, 'Me').at(-1).yard, 'top');
+assert.match(L.bestYard(b, 'Me')[0].why.join(), /Pal/);
+L.setBest(b, 'A', 'Me', 'middle');
+assert.equal(b.dogs.Me.best, 'middle');
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

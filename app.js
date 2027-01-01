@@ -414,10 +414,10 @@ const actions = {
   },
   move(b) {
     const id = b.dataset.dog, date = L.today(), d = L.day(db, date), from = d.dogs[id];
-    const others = Object.keys(L.YARDS).filter((y) => y !== from && d.open.includes(y));
+    const others = Object.keys(L.YARDS).filter((y) => y !== from);
     const to = others.filter((y) => !L.blocked(db, date, id, y));
     const causes = dogs().filter((x) => x.id !== id).sort((a, c) => (d.dogs[c.id] === from) - (d.dogs[a.id] === from));
-    ask(`Move ${name(id)}`, h`<label for="to">To</label><select id="to" name="to">${options([...to.map((y) => [y, L.YARDS[y]]), ['home', 'Going home']], b.dataset.to || to[0])}</select>
+    ask(`Move ${name(id)}`, h`<label for="to">To</label><select id="to" name="to">${options([...to.map((y) => [y, L.YARDS[y] + (d.open.includes(y) ? '' : ' (opens it)')]), ['home', 'Going home']], b.dataset.to || to[0])}</select>
       ${others.filter((y) => !to.includes(y)).map((y) => h`<p class="warn">${L.YARDS[y]}: ${L.blocked(db, date, id, y)}</p>`)}
       <label>Did another dog cause this? (tick any)</label><div class="picks">${causes.map((x) => h`<label class="check"><input type="checkbox" name="cause" value="${x.id}">${x.name}</label>`)}</div>
       <label class="check"><input type="checkbox" name="clash">They did not get along (lowers friendship meter)</label>

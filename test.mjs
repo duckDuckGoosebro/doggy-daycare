@@ -104,6 +104,13 @@ assert.equal(L.yardEnergy(e, date, 'middle').label, 'Empty');
 for (const id of ['Zed', 'Y', 'X']) { if (id !== 'Zed') L.saveDog(e, 'A', dog(id, { energy: 5 })); L.checkIn(e, 'A', date, id, 'middle'); }
 assert.equal(L.yardEnergy(e, date, 'middle').label, 'Chaotic');
 
+const o = L.empty();
+L.saveDog(o, 'A', dog('Q'));
+L.startDay(o, 'A', date);
+L.checkIn(o, 'A', date, 'Q', 'middle');
+for (const to of ['top', 'small', 'middle']) { L.moveDog(o, 'A', date, 'Q', to, 'rotate'); assert.equal(o.days[date].dogs.Q, to); }
+assert.ok(o.days[date].open.includes('top'));
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

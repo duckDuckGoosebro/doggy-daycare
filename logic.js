@@ -67,9 +67,9 @@ export function moveDog(db, who, date, dogId, to, reason, causes = [], clash = f
   const d = need(db, date), dog = db.dogs[dogId], from = d.dogs[dogId];
   if (!reason?.trim()) throw new Error('Say what happened');
   if (!from || from === to) return;
-  if (to !== 'home' && !d.open.includes(to)) throw new Error(`The ${YARDS[to]} yard is not open yet`);
   const no = to !== 'home' && blocked(db, date, dogId, to);
   if (no) throw new Error(no);
+  if (to !== 'home' && !d.open.includes(to)) { d.open.push(to); log(db, who, `opened the ${YARDS[to]} yard`); } // moving a dog there opens it
   (d.seen ||= {})[dogId] = true;
   if (to === 'home') delete d.dogs[dogId];
   else d.dogs[dogId] = to;

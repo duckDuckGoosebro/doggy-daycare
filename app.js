@@ -402,6 +402,7 @@ function dogForm(d) {
 }
 
 function loginScreen() {
+  document.body.classList.remove('petmode');
   bar.hidden = true;
   const demo = h`<p class="center"><button data-act="demo">Try the demo (saves on this phone only)</button></p>`;
   app.innerHTML = h`${hero}${users
@@ -449,7 +450,12 @@ function render() {
   bar.hidden = key === 'home';
   bar.innerHTML = h`<nav>${[['', 'Menu'], ['day', 'Day'], ['dogs', 'Dogs'], ['calendar', 'Calendar'], ['photos', 'Photos'], ['training', 'Training'], ['leaders', 'Leaders'], ['updates', 'Updates']].map(([k, label]) => h`<a href="#${k}" class="${k === key ? 'on' : ''}">${label}</a>`)}</nav>`;
   const old = new Map([...app.querySelectorAll('video[data-media]')].map((v) => [v.dataset.media, v]));
+  document.body.classList.toggle('petmode', key === 'pet');
+  if (key === 'pet') bar.hidden = true; // full screen, with its own way out
+  const scrolled = app.dataset.page === location.hash ? app.querySelector('.petbody')?.scrollTop : 0;
   app.innerHTML = views[key](id, sub);
+  app.dataset.page = location.hash;
+  if (scrolled) app.querySelector('.petbody').scrollTop = scrolled;
   for (const v of app.querySelectorAll('video[data-media]')) old.get(v.dataset.media) && v.replaceWith(old.get(v.dataset.media)); // keep the viewer's place
   const t = key === 'training' && (db.training || []).find((x) => x.id === id);
   if (t && !L.isOwner(me) && !t.views[me] && !t.media?.type.startsWith('video')) quiet((x) => L.watch(x, me, id), 'opened training');

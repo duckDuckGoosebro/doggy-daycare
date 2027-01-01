@@ -34,7 +34,7 @@ Removing their line alone is not enough: anyone who has logged in could have kep
 - iPhone `.mov` videos may not play on some Android phones.
 
 ## Virtual dog
-- Profile > Virtual dog. Rules, breeds and prices are in `pet.js`, the drawing in `dog-art.js`, the games in `pet-games.js`.
+- Profile > Virtual dog. Rules, breeds and prices are in `pet.js`, the drawing in `dog-art.js`, the games in `pet-games.js` (the puzzle and its level maker in `pet-puzzle.js`).
 - Points to spend = work points + what the dog earns - what was spent. Spending never changes the leaderboard.
 - Care is saved in batches (about once a minute, or on leaving the page), because every save is a commit and GitHub limits
   how many one token can make per hour.

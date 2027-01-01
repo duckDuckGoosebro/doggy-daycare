@@ -4,6 +4,7 @@ import { today, onShift, YARDS } from './logic.js';
 import * as P from './pet.js';
 import { drawDog } from './dog-art.js';
 import { playGame } from './pet-games.js';
+import { sprite } from './pet-sprites.js';
 
 // what stands around in each place: [icon, left %, bottom %, size]
 const rooms = {
@@ -27,7 +28,7 @@ export function petUI(ctx) {
   const lowest = (pet) => Object.entries(P.needs(pet, now())).sort((a, b) => a[1] - b[1])[0];
   const mood = (pet) => P.isAsleep(pet, now()) ? 'sleep' : lowest(pet)[1] < 30 ? 'sad' : 'happy';
   const draw = (pet, opts) => drawDog(pet.look, { wear: pet.wear, grow: P.growth(pet), mood: mood(pet), ...opts });
-  const purse = () => h`<b class="purse" id="purse">🪙 ${P.wallet(ctx.db, ctx.me)} points to spend</b>`;
+  const purse = () => h`<b class="purse" id="purse" title="Points to spend">🪙 ${P.wallet(ctx.db, ctx.me)}</b>`;
 
   // does one thing and cheers for anything it unlocked
   function go(op, ...args) {
@@ -45,7 +46,7 @@ export function petUI(ctx) {
 
   // ---------- screens ----------
   const tabs = (who, on) => h`<nav class="tabs" aria-label="Profile sections"><a href="#person/${encodeURIComponent(who)}" class="${on === 'profile' ? 'on' : ''}">Profile</a><a href="${link(who)}" class="${on === 'pet' ? 'on' : ''}">🐶 Virtual dog</a></nav>`;
-  const menu = (sub) => h`<nav class="chips" aria-label="Virtual dog">${[['', 'Home'], ['games', 'Games'], ['shop', 'Shop'], ['closet', 'Closet'], ['look', 'Customize'], ['badges', 'Badges']].map(([k, label]) => h`<a href="${link(ctx.me, k)}" class="${k === sub ? 'on' : ''}">${label}</a>`)}</nav><p class="center">${purse()}</p>`;
+  const menu = (sub) => h`<nav class="petnav" aria-label="Virtual dog">${[['', '🏠', 'Home'], ['games', '🎮', 'Games'], ['shop', '🛒', 'Shop'], ['closet', '👕', 'Closet'], ['look', '🎨', 'Style'], ['badges', '🏅', 'Badges']].map(([k, icon, label]) => h`<a href="${link(ctx.me, k)}" class="${k === sub ? 'on' : ''}"><span aria-hidden="true">${icon}</span>${label}</a>`)}</nav>`;
 
   const scene = (pet, own) => h`<div class="scene room-${pet.room} ${P.isAsleep(pet, now()) ? 'night' : ''}" id="scene">
     ${(rooms[pet.room] || rooms.yard).map(([i, x, y, s]) => h`<span class="prop" aria-hidden="true" style="left:${x}%;bottom:${y}%;font-size:${s}rem">${i}</span>`)}
@@ -114,22 +115,28 @@ export function petUI(ctx) {
   function games(pet) {
     const won = pet.day.date === today() ? pet.day.won : 0;
     return h`<h1>Mini games</h1><p>Won today: <b>${won} of ${P.DAILY_MAX} points</b>${won >= P.DAILY_MAX ? '. Play on for fun, more points tomorrow.' : ''}</p>
-      ${Object.entries(P.GAMES).map(([id, g]) => h`<a class="card row" href="${link(ctx.me, id)}"><span class="icon" aria-hidden="true">${g.icon}</span><span class="grow"><b>${g.name}</b><div class="muted">${g.what}</div>${pet.best[id] ? h`<div class="muted">Best: ${pet.best[id]}</div>` : ''}</span></a>`)}`;
+      <div class="gamegrid">${Object.entries(P.GAMES).map(([id, g]) => h`<a class="card" href="${link(ctx.me, id)}" title="${g.what}"><span class="thumb t-${id}" aria-hidden="true">${sprite({ puzzle: 'paw', walk: 'tree', catch: 'drumstick', run: 'cone', memory: 'paw', school: 'star', frisbee: 'disc', bubbles: 'bee', dig: 'bone' }[id])}</span><b>${g.name}</b><span class="muted">${pet.best[id] ? `${id === 'puzzle' ? 'Level' : 'Best'} ${pet.best[id]}` : 'New'}</span></a>`)}</div>`;
   }
 
   const medals = (pet) => h`<div class="medals">${P.petBadges(pet).map((b) => h`<div class="card center"><div class="medal t${b.tier}" aria-hidden="true">${b.icon}</div><b>${b.name}</b><div>${TIERS[b.tier]}</div><div class="muted">${b.next ? `${b.value} / ${b.next} ${b.what}` : `${b.value} ${b.what}`}</div></div>`)}</div>`;
   const badgesPage = (pet) => h`<h1>Dog badges</h1><p>Every badge pays points for the shop: bronze ${P.BADGE_POINTS[0]}, silver ${P.BADGE_POINTS[1]}, gold ${P.BADGE_POINTS[2]}. Your <a href="#person/${encodeURIComponent(ctx.me)}">work badges</a> and daily logins pay in too.</p>${medals(pet)}`;
 
+  // full screen: a title bar with a way out, the page, and the section buttons at the bottom
+  const frame = (title, body, { close = '#', back = '', nav = null } = {}) => h`<div class="petfull">
+    <header class="pethead">${back ? h`<a class="round" href="${back}" aria-label="Back">‹</a>` : ''}<b class="grow">${title}</b>${nav === null ? '' : purse()}<a class="round" href="${close}" aria-label="Close virtual dog">✕</a></header>
+    <div class="petbody ${nav === '' ? 'home' : ''}">${body}</div>${nav === null ? '' : menu(nav)}</div>`;
+
   function view(id, sub = '') {
     const who = id ? decodeURIComponent(id) : ctx.me, pet = petOf(who);
+    const theirs = who === ctx.me ? {} : { close: `#person/${encodeURIComponent(who)}` };
     const yard = onShift(ctx.db, who, today());
-    if (yard && pet) return h`${tabs(who, 'pet')}<div class="scene room-${pet.room} night shift-sleep"><div class="pup" style="left:50%"><span class="thought" aria-hidden="true">💤</span><div class="pat">${draw(pet, { mood: 'sleep', label: `${pet.name}, asleep` })}</div></div></div>
-      <h1>${pet.name} is sleeping</h1><p>${who === ctx.me ? `You're in the ${YARDS[yard]} yard. Come back later, after you leave the yard or the day ends.` : `${who} is in the ${YARDS[yard]} yard.`}</p>`;
-    if (who !== ctx.me) return h`${tabs(who, 'pet')}${pet ? h`${scene(pet)}${status(pet)}<p>${who}'s dog</p><h2>Dog badges</h2>${medals(pet)}` : h`<p>${who} has not adopted a virtual dog yet.</p>`}`;
-    if (!pet) return h`${tabs(who, 'pet')}${adopt()}`;
-    if (P.GAMES[sub]) return h`<p><a class="btn small" href="${link(who, 'games')}">‹ All games</a></p><h1>${P.GAMES[sub].icon} ${P.GAMES[sub].name}</h1><div id="game"></div>`;
+    if (yard && pet) return frame(`${pet.name} is sleeping`, h`<div class="scene room-${pet.room} night shift-sleep"><div class="pup" style="left:50%"><span class="thought" aria-hidden="true">💤</span><div class="pat">${draw(pet, { mood: 'sleep', label: `${pet.name}, asleep` })}</div></div></div>
+      <p class="center">${who === ctx.me ? `You're in the ${YARDS[yard]} yard. Come back later, after you leave the yard or the day ends.` : `${who} is in the ${YARDS[yard]} yard.`}</p>`, theirs);
+    if (who !== ctx.me) return frame(`${who}'s dog`, pet ? h`${scene(pet)}${status(pet)}<h2>Dog badges</h2>${medals(pet)}` : h`<p>${who} has not adopted a virtual dog yet.</p>`, theirs);
+    if (!pet) return frame('Virtual dog', adopt());
+    if (P.GAMES[sub]) return frame(`${P.GAMES[sub].icon} ${P.GAMES[sub].name}`, h`<div id="game"></div>`, { back: link(who, 'games') });
     const page = { games, shop, closet, look, badges: badgesPage }[sub];
-    return h`${tabs(who, 'pet')}${menu(page ? sub : '')}${page ? page(pet) : h`${scene(pet, true)}<div id="care">${care()}</div>`}`;
+    return page ? frame('Virtual dog', page(pet), { nav: sub }) : frame(pet.name, h`${scene(pet, true)}<div id="care">${care()}</div>`, { nav: '' });
   }
 
   // ---------- the living scene ----------
@@ -203,7 +210,7 @@ export function petUI(ctx) {
     if (!box) return;
     box.innerHTML = care();
     if (pressed) box.querySelector(`[data-act="${pressed.dataset.act}"]${pressed.dataset.id ? `[data-id="${pressed.dataset.id}"]` : ''}`)?.focus({ preventScroll: true }); // the redraw replaced the button
-    $('#purse').textContent = `🪙 ${P.wallet(ctx.db, ctx.me)} points to spend`;
+    $('#purse').textContent = `🪙 ${P.wallet(ctx.db, ctx.me)}`;
     $('#messes').innerHTML = h`${messes(pet)}`;
     $('#scene').classList.toggle('night', P.isAsleep(pet, now()));
     const [low, value] = lowest(pet);

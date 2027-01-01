@@ -1,4 +1,5 @@
 // node test.mjs
+import { makeLevel, LEVELS } from './pet-puzzle.js';
 import assert from 'node:assert/strict';
 import * as L from './logic.js';
 import * as P from './pet.js';
@@ -223,6 +224,24 @@ L.joinYard(s, 'A', date, 'top');
 assert.equal(L.onShift(s, 'A', date), 'top');
 L.endDay(s, 'A', date);
 assert.equal(L.onShift(s, 'A', date), undefined); // the puppy wakes when the day ends
+
+for (const game of Object.keys(P.GAMES)) for (const score of [0, 25, 1000]) {
+  const won = P.GAMES[game].pay(score);
+  assert.ok(Number.isFinite(won), `${game} pays a number`);
+}
+
+for (let n = 1; n <= LEVELS; n++) {
+  const { w, h, holes, pieces } = makeLevel(n), seen = new Set(holes);
+  for (const { at, cells } of pieces) {
+    assert.ok(cells.length >= 3 && cells.length <= 6, `level ${n}: piece size`);
+    for (const [x, y] of cells) { const i = (at[1] + y) * w + at[0] + x; assert.ok(at[0] + x < w && at[1] + y < h && !seen.has(i), `level ${n}: overlap`); seen.add(i); }
+    const joined = [cells[0]];
+    for (const a of joined) for (const b of cells) if (!joined.includes(b) && Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) === 1) joined.push(b);
+    assert.equal(joined.length, cells.length, `level ${n}: a piece is in two parts`);
+  }
+  assert.equal(seen.size, w * h, `level ${n}: gaps`);
+}
+assert.deepEqual(makeLevel(42), makeLevel(42)); // everyone gets the same level
 
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);

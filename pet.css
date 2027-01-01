@@ -145,4 +145,76 @@ input[type=range] { padding: 0; border: 0; background: none; min-height: 32px; a
 .flip-card { border-radius: 14px; height: 100px; padding: 2px; font-size: 1.8rem; background: var(--ink); overflow: hidden; }
 .flip-card.up { background: #fff; } .flip-card.done { border-color: var(--good); }
 .flip-card svg { display: block; height: 72px; margin: 0 auto; } .flip-card small { display: block; font-size: .68rem; line-height: 1.1; }
+/* game art */
+.sprite { display: block; width: 100%; height: 100%; color: #fff; }
+.sky { position: absolute; inset: 0; overflow: hidden; z-index: 0; pointer-events: none; background: linear-gradient(#7cc4f5, #cdeeff 70%, #0000 70%); }
+.sun { position: absolute; top: 20px; right: 24px; width: 46px; height: 46px; border-radius: 50%; background: #ffe15a; box-shadow: 0 0 0 10px #ffe15a55, 0 0 0 22px #ffe15a25; }
+.cloud { position: absolute; left: -110px; height: 40px; opacity: .92; animation: drift 48s linear infinite; }
+@keyframes drift { to { transform: translateX(640px); } }
+.hills { position: absolute; left: 0; right: 0; bottom: 24%; height: 80px; background: radial-gradient(ellipse 60% 100% at 50% 100%, #8ecf86 98%, #0000) var(--shift, 0) 100% / 190px 100% repeat-x; }
+.hills.near { height: 46px; background: radial-gradient(ellipse 55% 100% at 50% 100%, #6fbb66 98%, #0000) calc(var(--shift, 0px) * 2) 100% / 130px 100% repeat-x; }
+.g-catch, .g-school, .g-frisbee, .g-bubbles { background: linear-gradient(#0000 0 74%, #6fbb66 74% 76%, #8fd272 76%); }
+.g-run, .g-walk { background: repeating-linear-gradient(90deg, #0000 0 38px, #b08a58 38px 52px) var(--shift, 0) 85% / 100% 6px no-repeat, linear-gradient(#0000 0 76%, #6fbb66 76% 78%, #d7b684 78% 92%, #8fd272 92%); }
+.bit { width: 34px; height: 34px; z-index: 2; filter: drop-shadow(0 2px 2px #0004); }
+.bit.xl { width: 44px; height: 44px; }
+.stop { width: 66px; height: 66px; } .stop.back { width: 74px; height: 74px; } .stop.home { width: 110px; height: 110px; }
+.float { z-index: 3; color: #112a46; text-shadow: 0 1px 0 #fff, 0 0 6px #fff; }
+.power { position: absolute; top: 12px; left: 16px; right: 90px; height: 20px; z-index: 2; border: 2px solid var(--ink); border-radius: 999px; background: #fff; overflow: hidden; }
+.power i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #8fd272, #ffd54a); }
+.power b { position: absolute; top: 0; bottom: 0; width: 5px; margin-left: -2px; background: #e0463e; }
+.soap { position: absolute; left: 0; top: 0; z-index: 3; width: 60px; height: 60px; min-height: 0; padding: 12px; border-radius: 50%; border: 2px solid #fff; background: radial-gradient(circle at 32% 28%, #fff 0 10%, #ffffff30 22%, #a8e4ff55 60%, #d7a8ff99); touch-action: none; }
+.soap.gold { background: radial-gradient(circle at 32% 28%, #fff 0 12%, #ffe58a 45%, #f0a818); }
+.g-dig { height: auto; min-height: 360px; touch-action: manipulation; background: linear-gradient(#8fd272, #6fbb66); }
+.plot { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 10px; }
+.plot button { aspect-ratio: 1; min-height: 0; padding: 4px; border-radius: 12px; border-width: 2px; background: #d7b684; font-size: 1.4rem; font-weight: 700; color: var(--ink); }
+.plot button:disabled { opacity: 1; }
+.plot .hot { background: #ff9d7a; } .plot .warm { background: #ffd27a; } .plot .cold { background: #bfe0f5; }
+.thumb { flex: none; width: 66px; height: 66px; padding: 10px; border-radius: 16px; border: 2px solid var(--ink); background: linear-gradient(#aee0fb 0 62%, #8fd272 62%); }
+.thumb.t-memory { background: var(--ink); } .thumb.t-dig { background: #d7b684; } .thumb.t-school { background: #e6d6ff; }
+.flip-card:not(.up) .sprite { width: 44px; height: 44px; margin: 0 auto; }
+
+/* Puppy Pile */
+.g-puzzle { height: auto; min-height: 360px; touch-action: manipulation; background: repeating-conic-gradient(#d3eede 0 25%, #c6e8d4 0 50%) 0 0/72px 72px; padding: 8px; }
+.pz { display: grid; gap: 6px; }
+.pz-board { position: relative; display: grid; width: 100%; margin: 0 auto; box-sizing: content-box; border: 10px solid #c98c4c; border-radius: 14px; background: #fff4dc; box-shadow: 0 4px 0 #8f5f30; width: min(var(--w), calc(100% - 20px)); }
+.pz-board .cell { min-height: 0; border: 1px solid #ecd9b2; border-radius: 0; background: none; padding: 0; }
+.pz-board .cushion { background: radial-gradient(circle, #e8788f 0 12%, #d9536f 13% 55%, #0000 56%), #fff4dc; }
+.placed, .loose { border: 0; background: none; padding: 0; min-height: 0; border-radius: 10px; touch-action: none; cursor: grab; }
+.placed { position: absolute; }
+.placed svg, .loose svg, .ghost svg { display: block; width: 100%; height: 100%; }
+.pz-tray { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; min-height: 40px; touch-action: none; }
+.loose.picked { filter: drop-shadow(0 0 5px #112a46) drop-shadow(0 0 2px #fff); }
+.ghost { position: fixed; left: 0; top: 0; z-index: 10; pointer-events: none; filter: drop-shadow(0 8px 6px #0005); }
+.pz-board.won { animation: cheer .6s ease-in-out 2; }
+@keyframes cheer { 50% { transform: scale(1.04); } }
+
+/* the virtual dog fills the screen */
+body.petmode { overflow: hidden; }
+.petfull { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; background: var(--bg); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.pethead { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
+.pethead > b.grow { font-size: 1.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.round { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--ink); background: var(--card); text-decoration: none; font-weight: 700; font-size: 1.2rem; }
+.petbody { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 8px; }
+.petbody h1 { font-size: 1.2rem; margin: 4px 0; }
+.petbody .preview { top: 0; }
+.petbody.home { display: flex; flex-direction: column; }
+.petbody.home .scene { flex: 1; height: auto; min-height: 130px; }
+.petbody.home .pup { width: min(76%, 330px, 30dvh); }
+.petbody.home h1, .petbody.home p { margin: 2px 0; }
+.petbody.home p.muted { display: none; }
+.petbody.home .needs { grid-template-columns: 1fr 1fr 1fr; gap: 2px 10px; font-size: .75rem; }
+.petbody.home .dos { margin-top: 6px; gap: 6px; }
+.petbody.home .do { min-height: 52px; padding: 4px 2px; font-size: .78rem; }
+.petbody.home .do span { font-size: 1.25rem; }
+.petbody.home .tray { flex-wrap: nowrap; overflow-x: auto; margin: 6px 0 0; padding: 6px; }
+.petbody.home .tray button { flex: none; }
+.petnav { display: grid; grid-template-columns: repeat(6, 1fr); border-top: 2px solid var(--ink); background: var(--card); }
+.petnav a { display: grid; justify-items: center; gap: 1px; padding: 6px 0; min-height: 48px; text-decoration: none; font-size: .7rem; font-weight: 600; }
+.petnav a span { font-size: 1.25rem; }
+.petnav a.on { background: var(--ink); color: #fff; }
+.gamegrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.gamegrid .card { margin: 0; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 8px 4px; font-size: .85rem; text-decoration: none; }
+.g-puzzle ~ .pads { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; font-size: .85rem; }
+.g-puzzle ~ .pads button { padding-inline: 4px; }
+
 @media (prefers-reduced-motion: reduce) { .scene *, .arena *, .preview * { animation: none !important; } }

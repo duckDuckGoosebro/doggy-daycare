@@ -129,11 +129,15 @@ export const TRICKS = [['speak', 'Speak', 1], ['paw', 'Paw', 1], ['beg', 'Beg', 
 
 // pay: points for a score, before the daily limit
 export const GAMES = {
+  puzzle: { name: 'Puppy Pile', icon: '🧩', what: '300 levels: fit every puppy on the blanket', pay: () => 2 },
   walk: { name: 'Walkies', icon: '🦮', what: 'Stroll the neighborhood and explore every stop', pay: (s) => s },
   catch: { name: 'Treat Catch', icon: '🦴', what: 'Catch treats, dodge foods that are bad for dogs', pay: (s) => s / 4 },
   run: { name: 'Yard Run', icon: '🚧', what: 'Jump over everything in the way', pay: (s) => s / 10 },
   memory: { name: 'Breed Match', icon: '🃏', what: 'Find the matching dogs in as few turns as you can', pay: (s) => s - 10 },
   school: { name: 'Trick School', icon: '🎓', what: 'Watch the tricks, then repeat them in order', pay: (s) => s * 1.5 },
+  frisbee: { name: 'Frisbee Toss', icon: '🥏', what: 'Time your throw to land the disc on the flag', pay: (s) => s / 10 },
+  bubbles: { name: 'Bubble Pop', icon: '🫧', what: 'Pop bubbles, but watch out for bees', pay: (s) => s / 4 },
+  dig: { name: 'Bone Dig', icon: '🕳️', what: 'Follow the hot and cold clues to the buried bones', pay: (s) => s / 4 },
 };
 export const GAME_MAX = 10, DAILY_MAX = 50, LEVEL_POINTS = 15, BADGE_POINTS = [15, 30, 60];
 
@@ -274,7 +278,7 @@ export const ops = {
     pet.day.won += won;
     pet.won += won;
     pet.best[game] = Math.max(pet.best[game] || 0, score);
-    add(pet, { fun: 15, rest: -6, love: 5, ...(game === 'walk' && { clean: -8 }) });
+    add(pet, { fun: 15, rest: game === 'puzzle' ? 0 : -6, love: 5, ...(game === 'walk' && { clean: -8 }) });
     count(pet, game === 'walk' ? 'walk' : 'game', 8);
     return won;
   },

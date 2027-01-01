@@ -91,6 +91,19 @@ assert.ok(L.friendship(g, 'A1', 'B1') > 50);
 assert.ok(L.fit(g, '2020-05-02', 'A1', 'middle').score > L.fit(g, '2020-05-02', 'H1', 'middle').score);
 assert.equal(L.duration(65 * 60000), '1 h 5 min');
 
+const e = L.empty();
+L.saveDog(e, 'A', dog('Zed', { energy: 2 }));
+assert.equal(L.energyOf(e.dogs.Zed), 2);
+L.voteEnergy(e, 'B', 'Zed', 5);
+assert.equal(L.energyOf(e.dogs.Zed), 4); // tie between 2 and 5
+L.voteEnergy(e, 'C', 'Zed', 5);
+assert.equal(L.energyOf(e.dogs.Zed), 5); // majority
+assert.throws(() => L.voteEnergy(e, 'C', 'Zed', 9), /1 to 5/);
+L.startDay(e, 'A', date);
+assert.equal(L.yardEnergy(e, date, 'middle').label, 'Empty');
+for (const id of ['Zed', 'Y', 'X']) { if (id !== 'Zed') L.saveDog(e, 'A', dog(id, { energy: 5 })); L.checkIn(e, 'A', date, id, 'middle'); }
+assert.equal(L.yardEnergy(e, date, 'middle').label, 'Chaotic');
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

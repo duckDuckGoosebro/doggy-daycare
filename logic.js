@@ -148,6 +148,37 @@ export function learned(db) {
   return result;
 }
 
+// one vote per person; the profile setting counts as its creator's vote
+export function energyVotes(dog) {
+  const votes = { ...dog.votes };
+  votes[dog.createdBy || 'profile'] ??= dog.energy;
+  return votes;
+}
+
+// the level most people picked; a tie lands in the middle of the tied levels
+export function energyOf(dog) {
+  const n = {};
+  for (const v of Object.values(energyVotes(dog))) n[v] = (n[v] || 0) + 1;
+  const top = Math.max(...Object.values(n)), tied = Object.keys(n).filter((k) => n[k] === top).map(Number);
+  return Math.round(tied.reduce((a, b) => a + b, 0) / tied.length);
+}
+
+export function voteEnergy(db, who, dogId, level) {
+  const dog = db.dogs[dogId];
+  if (![1, 2, 3, 4, 5].includes(level)) throw new Error('Pick 1 to 5');
+  (dog.votes ||= {})[who] = level;
+  credit(dog, who, `rated their energy ${level}/5`);
+  log(db, who, `rated ${dog.name}'s energy ${level}/5`, [dogId]);
+}
+
+export function yardEnergy(db, date, yard) {
+  const levels = Object.entries(day(db, date)?.dogs || {}).filter(([id, y]) => y === yard && db.dogs[id]).map(([id]) => energyOf(db.dogs[id]));
+  const count = levels.length, avg = count ? levels.reduce((a, b) => a + b, 0) / count : 0;
+  const wild = levels.filter((v) => v === 5).length;
+  const label = !count ? 'Empty' : wild >= 3 || (count >= 3 && avg >= 4) ? 'Chaotic' : avg >= 3.5 ? 'High' : avg > 2.4 ? 'Medium' : 'Low';
+  return { count, avg, label };
+}
+
 export function endDay(db, who, date) {
   const d = db.days[date];
   if (!d) throw new Error('Start the day first');
@@ -302,7 +333,7 @@ export function fit(db, date, dogId, yard) {
   const dog = db.dogs[dogId], why = [];
   let score = 0;
   if (dog.yard === yard) { score += 30; why.push(`usually does best in ${YARDS[yard]}`); }
-  const wants = dog.size === 'small' || dog.shy ? 'small' : dog.energy >= 4 ? 'middle' : 'top';
+  const wants = dog.size === 'small' || dog.shy ? 'small' : energyOf(dog) >= 4 ? 'middle' : 'top';
   if (wants === yard) { score += 15; why.push('size and energy match'); }
   if (dog.lays && yard === 'top') { score += 10; why.push('likes to lie down'); }
   const past = learned(db).yards[dogId]?.[yard];

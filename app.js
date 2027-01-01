@@ -55,6 +55,10 @@ const media = (m, training) => !m ? '' : m.type.startsWith('video')
   : h`<img class="media" alt="" data-media="${JSON.stringify(m)}">`;
 const person = (who) => h`<a href="#person/${encodeURIComponent(who)}">${who}</a>`;
 const marks = (d) => h`${d.noSmalls ? h`<span class="tag warn">No Smalls</span>` : ''}${d.avoid.length ? h`<span class="tag warn">Not with ${d.avoid.map(name).join(', ')}</span>` : ''}`;
+const meterBox = (y) => {
+  const e = L.yardEnergy(db, L.today(), y);
+  return h`<div class="row between"><b class="${e.label === 'Chaotic' ? 'warn' : ''}">Energy: ${e.label}</b><span class="muted">${e.count ? e.avg.toFixed(1) + ' / 5' : ''}</span></div><meter min="0" max="5" low="2.5" high="3.5" optimum="1" value="${e.avg}">${e.avg}</meter>`;
+};
 const dogTag = (id, cls = '') => h`<a class="tag ${cls}" href="#dog/${id}">${name(id)}</a>`;
 const options = (entries, sel) => entries.map(([v, label]) => h`<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${label}</option>`);
 const picks = (field, chosen = [], skip) => {
@@ -113,10 +117,11 @@ const views = {
         return h`<section class="card ${mine === y ? 'mine' : ''}">
           <div class="row between"><h2>${L.YARDS[y]} · ${here.length} dog${here.length === 1 ? '' : 's'}</h2><button class="small" data-act="checkin" data-yard="${y}">+ Add dog</button></div>
           <p class="muted">${L.YARD_HINT[y]}</p>
+          ${meterBox(y)}
           <p>${staff.length ? h`Staff: <b>${staff.map((s, i) => h`${i ? ', ' : ''}${person(s)}`)}</b>` : h`<span class="warn">No staff assigned</span>`}</p>
           ${here.map((x) => {
             const clash = here.filter((o) => (L.friendship(db, x.id, o.id) ?? 100) < 40 && o.id !== x.id);
-            return h`<div class="row">${avatar(x)}<a class="grow" href="#dog/${x.id}"><b>${x.name}</b><div>${marks(x)}</div>${x.allergies ? h`<div class="warn">Allergy: ${x.allergies}</div>` : ''}${x.lays ? h`<div class="muted">Likes to lie down</div>` : ''}${clash.length ? h`<div class="warn">⚠ With ${clash.map((c) => c.name).join(', ')}</div>` : ''}</a>
+            return h`<div class="row">${avatar(x)}<a class="grow" href="#dog/${x.id}"><b>${x.name}</b><div><span class="tag">Energy ${L.energyOf(x)}/5</span>${marks(x)}</div>${x.allergies ? h`<div class="warn">Allergy: ${x.allergies}</div>` : ''}${x.lays ? h`<div class="muted">Likes to lie down</div>` : ''}${clash.length ? h`<div class="warn">⚠ With ${clash.map((c) => c.name).join(', ')}</div>` : ''}</a>
               <button class="small" data-act="move" data-dog="${x.id}">Move</button>
               ${out1(d, x.id)}</div>`;
           })}
@@ -187,9 +192,13 @@ const views = {
     const meters = dogs().map((o) => [o, o.id === id ? null : L.friendship(db, id, o.id)]).filter(([, f]) => f !== null).sort((a, b) => b[1] - a[1]);
     return h`<div class="row">${avatar(d, 'large')}<div class="grow"><h1>${d.name}</h1><div class="muted">${[d.breed, d.age, d.size === 'small' ? 'Small' : d.size === 'large' ? 'Large' : 'Medium'].filter(Boolean).join(' · ')}</div></div></div>
       ${d.createdBy ? h`<p>Created by <b>${person(d.createdBy)}</b> <span class="muted">${when(d.createdAt)}</span>${helpers.length ? h`<br>Added to by ${helpers.map((w, i) => h`${i ? ', ' : ''}<b>${person(w)}</b>`)}` : ''}</p>` : ''}
-      <p><span class="tag">Energy ${d.energy}/5</span>${d.yard ? h`<span class="tag">Best in ${L.YARDS[d.yard]}</span>` : ''}${d.shy ? h`<span class="tag">Shy</span>` : ''}${d.noSmalls ? h`<span class="tag warn">Can't go into Smalls</span>` : ''}${d.lays ? h`<span class="tag">Likes to lie down</span>` : ''}</p>
+      <p><span class="tag">Energy ${L.energyOf(d)}/5</span>${d.yard ? h`<span class="tag">Best in ${L.YARDS[d.yard]}</span>` : ''}${d.shy ? h`<span class="tag">Shy</span>` : ''}${d.noSmalls ? h`<span class="tag warn">Can't go into Smalls</span>` : ''}${d.lays ? h`<span class="tag">Likes to lie down</span>` : ''}</p>
       <div class="card">${d.allergies ? h`<p class="warn">Allergies: ${d.allergies}</p>` : h`<p>No allergies listed</p>`}${d.tricks ? h`<p><b>Tricks:</b> ${d.tricks}</p>` : ''}${d.notes ? h`<p><b>Notes:</b> ${d.notes}</p>` : ''}</div>
       <a class="btn" href="#edit/${id}">Edit profile</a>
+      <h2>Energy: ${L.energyOf(d)}/5</h2><p class="muted">How are they with you? Most votes wins.</p>
+      <div class="row">${[1, 2, 3, 4, 5].map((v) => h`<button class="small ${d.votes?.[me] === v ? 'primary' : ''}" aria-pressed="${d.votes?.[me] === v}" data-act="vote" data-dog="${id}" data-level="${v}">${v}</button>`)}</div>
+      <p class="muted">1 very mellow, 3 balanced, 5 wild</p>
+      <p>${Object.entries(L.energyVotes(d)).map(([w, v]) => h`<span class="tag">${w}: ${v}</span>`)}</p>
       ${dogHistory(id)}
       <h2>Friends</h2><p>${d.friends.length ? d.friends.map((f) => dogTag(f)) : h`<span class="muted">None listed</span>`}</p>
       ${d.avoid.length ? h`<h2>Keep apart</h2><p>${d.avoid.map((f) => dogTag(f, 'warn'))}</p>` : ''}
@@ -393,9 +402,9 @@ const actions = {
   checkin(b) {
     const yard = b.dataset.yard, d = L.day(db, L.today()), out = dogs().filter((x) => !d.dogs[x.id]);
     if (!out.length) return toast(dogs().length ? 'Every dog is already checked in' : 'Create a dog first', true);
-    ask(`Add dogs to ${L.YARDS[yard]}`, h`<div class="picks">${out.map((x) => {
+    ask(`Add dogs to ${L.YARDS[yard]}`, h`${meterBox(yard)}<div class="picks">${out.map((x) => {
       const no = L.blocked(db, L.today(), x.id, yard), best = L.rank(db, L.today(), x.id)[0];
-      return h`<label class="check"><input type="checkbox" name="dogs" value="${x.id}" ${no ? 'disabled' : ''}><span>${x.name}${no ? h` <span class="warn">${no}</span>` : best?.score > 0 && best.yard !== yard ? h` <span class="muted">(suggest ${L.YARDS[best.yard]})</span>` : ''}</span></label>`;
+      return h`<label class="check"><input type="checkbox" name="dogs" value="${x.id}" ${no ? 'disabled' : ''}><span>${x.name} <span class="muted">energy ${L.energyOf(x)}</span>${no ? h` <span class="warn">${no}</span>` : best?.score > 0 && best.yard !== yard ? h` <span class="muted">(suggest ${L.YARDS[best.yard]})</span>` : ''}</span></label>`;
     })}</div>`, (f) => {
       const ids = f.getAll('dogs'), date = L.today();
       if (!ids.length) throw new Error('Pick at least one dog');
@@ -424,6 +433,7 @@ const actions = {
       (f) => [(x) => L.ratePair(x, me, L.today(), f.get('a'), f.get('b'), !!f.get('good')), 'friendship note']);
   },
   close: () => sheet.close(),
+  async vote(b) { await save((x) => L.voteEnergy(x, me, b.dataset.dog, Number(b.dataset.level)), 'energy vote'); render(); },
   timeout(b) {
     const id = b.dataset.dog, date = L.today(), d = L.day(db, date);
     const others = dogs().filter((x) => x.id !== id && d.dogs[x.id] === d.dogs[id]);

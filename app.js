@@ -123,7 +123,8 @@ const views = {
             const clash = here.filter((o) => (L.friendship(db, x.id, o.id) ?? 100) < 40 && o.id !== x.id);
             return h`<div class="row">${avatar(x)}<a class="grow" href="#dog/${x.id}"><b>${x.name}</b><div><span class="tag">Energy ${L.energyOf(x)}/5</span>${marks(x)}</div>${x.allergies ? h`<div class="warn">Allergy: ${x.allergies}</div>` : ''}${x.lays ? h`<div class="muted">Likes to lie down</div>` : ''}${clash.length ? h`<div class="warn">⚠ With ${clash.map((c) => c.name).join(', ')}</div>` : ''}</a>
               <button class="small" data-act="move" data-dog="${x.id}">Move</button>
-              ${out1(d, x.id)}</div>`;
+              ${out1(d, x.id)}
+              <button class="small" data-act="gohome" data-dog="${x.id}">Went home</button></div>`;
           })}
         </section>`;
       })}
@@ -433,6 +434,8 @@ const actions = {
       (f) => [(x) => L.ratePair(x, me, L.today(), f.get('a'), f.get('b'), !!f.get('good')), 'friendship note']);
   },
   close: () => sheet.close(),
+  // one tap, no reason needed; "+ Add dog" brings them back if it was a mistake
+  async gohome(b) { await save((x) => L.moveDog(x, me, L.today(), b.dataset.dog, 'home', 'Went home'), 'went home', `${name(b.dataset.dog)} went home`); render(); },
   async vote(b) { await save((x) => L.voteEnergy(x, me, b.dataset.dog, Number(b.dataset.level)), 'energy vote'); render(); },
   timeout(b) {
     const id = b.dataset.dog, date = L.today(), d = L.day(db, date);

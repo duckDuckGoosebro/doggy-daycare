@@ -171,13 +171,7 @@ const views = {
       ${whosWhere()}
       <a class="big" href="#new">${icon.add}Create new dog</a>
       <a class="big" href="#dogs">${icon.view}View dogs</a>
-      ${dogville}
-      <a class="big" href="#calendar">Calendar</a>
-      <a class="big" href="#training">Employee training</a>
-      <a class="big" href="#leaders">Leaderboard</a>
-      <a class="big" href="#person/${encodeURIComponent(me)}">My profile · ${L.points(db, me)} pts</a>
-      <a class="big" href="#pet/${encodeURIComponent(me)}">🐶 My virtual dog · 🪙 ${wallet(db, me)}</a>
-      <p class="center muted">Signed in as <b>${me}</b>${store.demo ? ' (demo: saves on this phone only)' : ''} · <a href="#" data-act="logout">Log out</a></p>`;
+      <button class="dogville" data-act="menu" aria-haspopup="dialog"><img src="assets/dogville.jpg" alt=""><span>Dogville on Barbur · Portland, OR<b>☰ Menu</b></span></button>`;
   },
 
   day() {
@@ -222,8 +216,8 @@ const views = {
   calendar: (arg) => calendarView(arg),
 
   dogs() {
-    return h`<h1>Dogs</h1><input type="search" id="find" placeholder="Search by name" aria-label="Search dogs by name">
-      ${dogs().length ? dogs().map((d) => h`<a class="card row" data-name="${d.name.toLowerCase()}" href="#dog/${d.id}">${avatar(d)}<span class="grow"><b>${d.name}</b><div class="muted">${[d.breed, L.yardsOf(d).map((y) => L.YARDS[y]).join(', ')].filter(Boolean).join(' · ')}</div>${marks(d)}${d.createdBy ? h`<div class="muted">Created by ${d.createdBy}</div>` : ''}</span></a>`)
+    return h`<h1>Dogs (${dogs().length})</h1><input type="search" id="find" placeholder="Search by name" aria-label="Search dogs by name">
+      ${dogs().length ? dogs().map((d, i) => h`<a class="card row" data-name="${d.name.toLowerCase()}" href="#dog/${d.id}"><b class="rank">${i + 1}</b>${avatar(d)}<span class="grow"><b>${d.name}</b><div class="muted">${[d.breed, L.yardsOf(d).map((y) => L.YARDS[y]).join(', ')].filter(Boolean).join(' · ')}</div>${marks(d)}${d.createdBy ? h`<div class="muted">Created by ${d.createdBy}</div>` : ''}</span></a>`)
         : h`<p>No dogs yet.</p>`}
       <a class="big" href="#new">${icon.add}Create new dog</a>`;
   },
@@ -558,6 +552,15 @@ const actions = {
       (f) => [(x) => L.ratePair(x, me, L.today(), f.get('a'), f.get('b'), !!f.get('good')), 'friendship note']);
   },
   close: () => sheet.close(),
+  menu() {
+    const links = [['#day', '📅', 'Day'], ['#dogs', '🐕', 'Dogs'], ['#calendar', '🗓️', 'Calendar'], ['#photos', '📷', 'Photos'], ['#training', '🎓', 'Training'], ['#leaders', '🏆', 'Leaderboard'], ['#updates', '🔔', 'Updates'],
+      [`#person/${encodeURIComponent(me)}`, '👤', 'My profile'], [`#pet/${encodeURIComponent(me)}`, '🐶', 'Virtual dog']];
+    sheet.innerHTML = h`<div class="row between"><h2>Menu</h2><button type="button" data-act="close" aria-label="Close menu">✕</button></div>
+      <nav class="apps">${links.map(([href, icon, label]) => h`<a href="${href}"><span aria-hidden="true">${icon}</span>${label}</a>`)}</nav>
+      <p class="center muted">${L.points(db, me)} pts · 🪙 ${wallet(db, me)}</p>
+      <p class="center muted">Signed in as <b>${me}</b>${store.demo ? ' (demo: saves on this phone only)' : ''} · <a href="#" data-act="logout">Log out</a></p>`;
+    sheet.showModal();
+  },
   best(b) {
     const id = b.dataset.dog, list = L.bestYard(db, id);
     ask(`BEST yard for ${name(id)}`, h`${list.map((r, i) => h`<label class="card check"><input type="radio" name="yard" value="${r.yard}" ${i === 0 ? 'checked' : ''}><span><b>${L.YARDS[r.yard]}</b>${i === 0 ? ' · top pick' : ''}<div class="muted">${r.why.length ? r.why.join(' · ') : 'nothing known yet'}</div></span></label>`)}

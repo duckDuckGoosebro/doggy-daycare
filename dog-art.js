@@ -23,6 +23,7 @@ const SHEETS = [
 ];
 let atlas; // {data, width}
 export const setAtlas = (a) => { atlas = a; };
+export const getAtlas = () => atlas;
 if (typeof document !== 'undefined') {
   const img = new Image();
   img.onload = () => { const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0); atlas = x.getImageData(0, 0, img.width, img.height); };

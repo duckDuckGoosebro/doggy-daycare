@@ -3,6 +3,7 @@ import { makeLevel, LEVELS } from './pet-puzzle.js';
 import assert from 'node:assert/strict';
 import * as L from './logic.js';
 import * as P from './pet.js';
+import * as Y from './yard-sim.js';
 import * as M from './market.js';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -291,6 +292,22 @@ assert.equal(P.checkLook({ ...P.BREEDS.Pug, wheels: 'constructor' }).wheels, und
 for (const plain of ['Golden Retriever', 'Beagle', 'Merle Doodle', 'Blue Brindle Pit']) assert.deepEqual(dressed(plain), P.BREEDS[plain], plain);
 for (const text of ['tricolor beagle', 'light brown and white mutt', 'merle', 'red tri aussie', 'constructor', 'black white red gray pug']) P.checkLook(dressed(text));
 assert.deepEqual(M.guessParents('red pit mix'), ['Pit Bull', '']);
+
+// ---------- 3D yards ----------
+{
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, herd = Y.newHerd(), spent = {};
+  const list = Array.from({ length: 90 }, (_, i) => ({ id: `d${i}`, name: `D${i}`, yard: ['small', 'middle', 'top'][i % 3], energy: 1 + Math.floor(i / 3) % 5 }));
+  Y.gather(herd, list, rnd);
+  for (let i = 0; i < 30 * 120; i++) {
+    Y.step(herd, 1 / 30, rnd);
+    for (const d of herd.dogs.values()) { assert.ok(Math.abs(d.x) < Y.WIDTH / 2 && Math.abs(d.z) < Y.DEPTH / 2, `${d.name} left the yard while ${d.doing}`); const s = (spent[d.energy] ||= { sleep: 0, run: 0 }); if (d.anim in s) s[d.anim]++; }
+  }
+  assert.ok(spent[1].sleep > spent[3].sleep && spent[3].sleep > spent[5].sleep, 'mellow dogs sleep more');
+  assert.ok(spent[5].run > spent[3].run && spent[3].run > spent[1].run, 'wild dogs run more');
+  Y.gather(herd, list.slice(1).map((d) => (d.id === 'd1' ? { ...d, yard: 'top' } : d)), rnd); // one went home, one changed yards
+  assert.equal(herd.dogs.size, 89); assert.equal(herd.dogs.get('d1').yard, 'top');
+  Y.step(herd, 1 / 30, rnd); assert.ok([...herd.dogs.values()].every((d) => Y.says(d).startsWith(d.name)));
+}
 
 // ---------- dog market ----------
 {

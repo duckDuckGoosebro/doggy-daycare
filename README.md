@@ -42,6 +42,8 @@ Removing their line alone is not enough: anyone who has logged in could have kep
   The day care buys back at 90%, one day after purchase at the earliest. People can set a price or trade dogs and points.
 - A dog's game sprite (`look`) is set on its profile. Without one it is made from the breed text, also for two breeds ("lab / pit mix").
 - A dog's age text (or birthday) is read by `lifeOf` in `market.js`: puppies up to 1 year, full size at 2, gray faces from about 6 to 8 (big dogs sooner). It sets the sprite, the walking pace and the price, and counts up by itself.
+- 3D yards (`#yards`, button on the day screen): the world and camera are in `yard3d.js`, what dogs do by energy in `yard-sim.js`, and `yard-worker.js` draws them off the main thread. Built for 30 dogs a yard (`ROOM`); it is shown, not enforced.
+- App look: `body.pixel` (end of `pet.css`) is the game look. The menu and "My profile" switch to the old one, saved per device as `look`.
 - Mutts: `MUTTS` in `pet.js` lists the named ones (pit mixes, doodles and more). Any two breeds can be mixed (`mutt`), with a litter of 6 to pick from.
 - Wheelchair: `look.wheels`, set in the sprite form or by writing "wheelchair" in the breed. It comes off for naps and belly rubs.
 - Points to spend = work points + what the dog earns - what was spent. Spending never changes the leaderboard.

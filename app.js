@@ -4,6 +4,7 @@ import { ops as petRules, wallet, checkLook } from './pet.js';
 import { petUI, spriteForm, mountSprite, mixForm, spriteCards, readLook } from './pet-ui.js';
 import { lookOf, lifeOf, ageText, guessParents, ownerOf, worth } from './market.js';
 import { drawDog } from './dog-art.js';
+import { yardScreen, mountYards } from './yard3d.js';
 import { githubStore, demoStore, lock, unlock, userId, gh, canWrite } from './store.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -31,6 +32,7 @@ const badges = (who) => {
 };
 
 const icon = {
+  cube: h`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/></svg>`,
   start: h`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M7 14a5 5 0 0 1 10 0M3 17h18M6 20h12M12 3v3M4 8l2 2M20 8l-2 2M2 14h2M20 14h2"/></svg>`,
   day: h`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M11 20H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4M3 9h16M7 2v4M15 2v4M7 13h2M12 13h1M7 16h2"/><circle cx="17" cy="17" r="5"/><path d="M17 15v2l1.5 1"/></svg>`,
   add: h`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><ellipse cx="4" cy="10" rx="1.6" ry="2.2"/><ellipse cx="8.5" cy="5.5" rx="1.7" ry="2.4"/><ellipse cx="14" cy="5.5" rx="1.7" ry="2.4"/><ellipse cx="18.5" cy="10" rx="1.6" ry="2.2"/><path d="M13 19c-2-1-6 2-7-1-.6-3 3-6.5 5.5-6.5 2 0 4 1.5 5 3.5M18 16v6M15 19h6"/></svg>`,
@@ -177,6 +179,12 @@ function loadMedia() {
 const dogville = h`<div class="dogville"><img src="assets/dogville.jpg" alt="Dogville logo"><span>Dogville on Barbur · Portland, OR</span></div>`;
 const hero = h`<img class="hero" src="assets/austins.jpg" alt="Austin's day care tracker, with four dogs">`;
 
+// game look or the old one, for this phone only
+const oldLook = () => localStorage.getItem('look') === 'old';
+const dress = () => document.body.classList.toggle('pixel', !oldLook());
+dress();
+const lookSetting = () => h`<h2>App look</h2><div class="looks" role="group" aria-label="App look">${[['', 'Game look'], ['old', 'Old look']].map(([v, label]) => h`<button type="button" data-act="look" data-look="${v}" aria-pressed="${(v === 'old') === oldLook()}">${label}</button>`)}</div>`;
+
 const views = {
   home() {
     const started = L.day(db, L.today());
@@ -195,6 +203,7 @@ const views = {
     if (d.ended) return recapView(date);
     const mine = d.staff[me], out = dogs().filter((x) => !d.dogs[x.id]), tips = L.suggestions(db, date);
     return h`<h1>Today</h1><p class="muted">Started by ${d.startedBy}</p>
+      <a class="big" href="#yards">${icon.cube}3D view</a>
       ${alertCards()}
       ${whosWhere()}
       <p><button class="big primary" data-act="arrive">Check in a dog</button></p>
@@ -228,6 +237,7 @@ const views = {
       <h2>Live updates</h2>${eventList(db.events.filter((e) => L.today(new Date(e.at)) === date).slice(0, 40))}`;
   },
 
+  yards: () => yardScreen(),
   recap: (date) => recapView(date || L.today()),
   calendar: (arg) => calendarView(arg),
 
@@ -255,7 +265,7 @@ const views = {
         <label for="bio">Bio</label><textarea id="bio" name="bio" rows="3" maxlength="500">${p.bio}</textarea>
         <label for="pets">My pets</label><textarea id="pets" name="pets" rows="2" maxlength="300">${p.pets}</textarea>
         <label for="favorite">Favorite thing at work</label><input id="favorite" name="favorite" value="${p.favorite}" maxlength="200">
-        <p><button class="primary">Save profile</button></p></form>` : ''}`;
+        <p><button class="primary">Save profile</button></p></form>${lookSetting()}<p class="muted">Only changes this device.</p>` : ''}`;
   },
 
   pet: (id, sub) => pet.view(id, sub),
@@ -465,8 +475,8 @@ function render() {
   bar.hidden = key === 'home';
   bar.innerHTML = h`<nav>${[['', 'Menu'], ['day', 'Day'], ['dogs', 'Dogs'], ['calendar', 'Calendar'], ['photos', 'Photos'], ['training', 'Training'], ['leaders', 'Leaders'], ['updates', 'Updates']].map(([k, label]) => h`<a href="#${k}" class="${k === key ? 'on' : ''}">${label}</a>`)}</nav>`;
   const old = new Map([...app.querySelectorAll('video[data-media]')].map((v) => [v.dataset.media, v]));
-  document.body.classList.toggle('petmode', key === 'pet');
-  if (key === 'pet') bar.hidden = true; // full screen, with its own way out
+  document.body.classList.toggle('petmode', ['pet', 'yards'].includes(key));
+  if (['pet', 'yards'].includes(key)) bar.hidden = true; // full screen, with its own way out
   const scrolled = app.dataset.page === location.hash ? app.querySelector('.petbody')?.scrollTop : 0;
   app.innerHTML = views[key](id, sub);
   if (sub === 'sprite' && app.dataset.page !== location.hash) setTimeout(() => app.querySelector('#sprite')?.scrollIntoView());
@@ -478,8 +488,19 @@ function render() {
   shown = JSON.stringify(db); app.dataset.date = L.today();
   loadMedia();
   pet.mount();
+  if (key === 'yards') mountYards(app, yardDogs);
   const form = app.querySelector('[data-form=dog]');
   if (form) mountSprite(form, guessParents);
+}
+
+// who the 3D yards show right now
+function yardDogs() {
+  const date = L.today(), d = L.day(db, date), on = d && !d.ended;
+  return {
+    dogs: on ? dogs().filter((x) => d.dogs[x.id]).map((x) => ({ id: x.id, name: x.name, yard: d.dogs[x.id], energy: L.energyOf(x), friends: x.friends, lays: x.lays, look: lookOf(x), ...lifeOf(x) })) : [],
+    notes: Object.fromEntries(Object.keys(L.YARDS).map((y) => [y, on ? L.yardEnergy(db, date, y).label : 'Empty'])),
+    empty: on ? 'No dogs are checked in yet' : d ? 'The day has ended' : 'The day has not started yet',
+  };
 }
 
 async function sync() {
@@ -493,7 +514,7 @@ async function sync() {
     // never redraw over something being typed or picked
     const dirty = sheet.open || [...app.querySelectorAll('input,textarea,select')].some((e) => e.type === 'checkbox' ? e.checked !== e.defaultChecked : e.tagName === 'SELECT' ? ![...e.options].some((o) => o.selected && o.defaultSelected) && e.selectedIndex > 0 : e.value !== e.defaultValue);
     const playing = [...app.querySelectorAll('video')].some((v) => !v.paused);
-    if (!dirty && !playing && (!location.hash.startsWith('#pet/') || /\/(market|dog-[^/]*)$/.test(location.hash) || !!L.onShift(db, me, L.today()) !== !!app.querySelector('.shift-sleep')) && (JSON.stringify(db) !== shown || app.dataset.date !== L.today())) render();
+    if (!dirty && !playing && location.hash !== '#yards' && (!location.hash.startsWith('#pet/') || /\/(market|dog-[^/]*)$/.test(location.hash) || !!L.onShift(db, me, L.today()) !== !!app.querySelector('.shift-sleep')) && (JSON.stringify(db) !== shown || app.dataset.date !== L.today())) render();
   } catch (e) { toast(e.message, true); }
 }
 
@@ -587,9 +608,15 @@ const actions = {
       [`#person/${encodeURIComponent(me)}`, '👤', 'My profile'], [`#pet/${encodeURIComponent(me)}`, '🐶', 'Virtual dog'], [`#pet/${encodeURIComponent(me)}/market`, '🏷️', 'Dog market']];
     sheet.innerHTML = h`<div class="row between"><h2>Menu</h2><button type="button" data-act="close" aria-label="Close menu">✕</button></div>
       <nav class="apps">${links.map(([href, icon, label]) => h`<a href="${href}"><span aria-hidden="true">${icon}</span>${label}</a>`)}</nav>
+      ${lookSetting()}
       <p class="center muted">${L.points(db, me)} pts · ${wallet(db, me)} to spend</p>
       <p class="center muted">Signed in as <b>${me}</b>${store.demo ? ' (demo: saves on this phone only)' : ''} · <a href="#" data-act="logout">Log out</a></p>`;
     sheet.showModal();
+  },
+  look(b) {
+    localStorage.setItem('look', b.dataset.look);
+    dress();
+    document.querySelectorAll('[data-act=look]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.look === b.dataset.look));
   },
   best(b) {
     const id = b.dataset.dog, list = L.bestYard(db, id);

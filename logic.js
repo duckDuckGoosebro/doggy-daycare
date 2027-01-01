@@ -252,7 +252,7 @@ export function saveDog(db, who, dog) {
       if (!has && was) other[list] = other[list].filter((i) => i !== dog.id);
     }
   }
-  const changed = Object.keys(dog).filter((k) => k !== 'id' && same(k === 'name' ? name : dog[k]) !== same(old[k] ?? (Array.isArray(dog[k]) ? [] : '')));
+  const changed = Object.keys(dog).filter((k) => k !== 'id' && k !== 'aged' && same(k === 'name' ? name : dog[k]) !== same(old[k] ?? (Array.isArray(dog[k]) ? [] : '')));
   db.dogs[dog.id] = { ...old, ...dog, name, tips: old.tips };
   if (isNew) Object.assign(db.dogs[dog.id], { createdBy: who, createdAt: Date.now() });
   if (isNew || changed.length) credit(db.dogs[dog.id], who, isNew ? 'created the profile' : `changed ${changed.join(', ')}`);

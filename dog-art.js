@@ -48,7 +48,7 @@ const squeeze = (v, a, b, d) => v < a ? v : v >= b + d ? v - d : a + floor(((v -
 
 // ---------- a look becomes a stack of pixel layers, one stack per view ----------
 // view: side | front | back. col: which of the four front frames
-function build(look, wear, grow, view, col, beat) {
+function build(look, wear, grow, view, col, beat, old) {
   const adult = grow >= 0.5, { coat, pattern, c1, c2, c3, extra } = look, soft = coat !== 'smooth', hound = look.ears === 'flop' || look.ears === 'long';
   const sheet = soft ? 1 : hound || pattern === 'saddle' ? 2 : 0, row = sheet + (adult && !(sheet === 0 && look.snout < 9) ? 0 : 3), S = SHEETS[row], src = cell(row, view === 'side' ? 0 : view === 'back' ? 5 : 1 + col);
   const ears = look.ears === 'point' && grow < 0.25 ? 'button' : look.ears, own = { pit: ['button', 'rose'], doodle: ['flop', 'long', 'puff'], beagle: ['flop', 'long'] }[S.name].includes(ears);
@@ -121,6 +121,13 @@ function build(look, wear, grow, view, col, beat) {
     if (wear.body === 'raincoat') return edge ? '#c98715' : '#ffcf33';
     return null;
   };
+  // old dogs go gray: first the muzzle, then around the eyes, the whole face and the paws
+  const aged = (hex, x, y, p) => {
+    const eye = min(hypot(x - ex, y - ey), hypot(x - ex2, y - ey)), head = p === HEAD && view !== 'back';
+    const much = head ? ((side ? x > ex + 3 && y > ey : hypot((x - nx) / 1.2, y - ny - 2) < 9) ? 1.15 : eye < 7 ? 0.85 : y > ey ? 0.6 : 0.35) : p >= NEAR_HIND && p <= NEAR_FRONT && y > 73 + rag(x, y) * 0.8 ? 0.4 : 0;
+    const k = round(clamp(old * much + (noise(x * 0.3 + 4, y * 0.3) - 0.5) * 0.35 * min(1, old * much * 2), 0, 0.8) * 5) / 5;
+    return k ? `#${[1, 3, 5].map((i, n) => round(mix(parseInt(hex.slice(i, i + 2), 16), [236, 230, 222][n], k)).toString(16).padStart(2, '0')).join('')}` : hex;
+  };
   const collar = { collarblue: '#3a83dd', bandana: '#dc3a3a', bandanagreen: '#33a15f', bow: '#2c3350', scarf: '#2fa39b', medal: '#3a83dd', pearls: '#fff4e6' }[wear.neck] || '#b04440';
   const ink = pack(ramp(c1)[0]), ink2 = pack(ramp(c1)[0].map((v) => v * 1.38 + 3)), colorAt = (i, x, y) => {
     const m = mark[i], p = part[i];
@@ -129,7 +136,7 @@ function build(look, wear, grow, view, col, beat) {
     if (m === TONGUE) return tone('#ee7f86', clamp(tn[i], 1, 6));
     if (m === GLINT) return 0xffffffff;
     const cloth = dressed(x, y, p), t = coat === 'curly' && !cloth && hash(x >> 1, y >> 1) > 0.78 ? tn[i] + (hash(x >> 1, y) > 0.5 ? 1 : -1) : coat === 'wire' && !cloth && hash(x, y >> 2) > 0.8 ? tn[i] - 1 : tn[i];
-    return tone(cloth || paint(x, y, m, p), clamp(t, 1, 6));
+    return tone(cloth || (old ? aged(paint(x, y, m, p), x, y, p) : paint(x, y, m, p)), clamp(t, 1, 6));
   };
 
   // ---------- shape: longer or shorter in the back, belly, muzzle and legs ----------
@@ -341,14 +348,15 @@ export const ANIMS = {
 const stacks = new Map(); // layer stacks by look and view
 function stack(spec, view, col, beat) {
   const moving = spec.wear.body === 'cape' || spec.wear.body === 'wings' || spec.wear.neck === 'scarf' || spec.wear.hat, key = `${spec.key}|${view}|${view === 'front' ? col : 0}|${moving ? beat : 0}`;
-  if (!stacks.has(key)) { if (stacks.size > 160) stacks.delete(stacks.keys().next().value); stacks.set(key, build(spec.look, spec.wear, spec.grow, view, col, moving ? beat : 0)); }
+  if (!stacks.has(key)) { if (stacks.size > 160) stacks.delete(stacks.keys().next().value); stacks.set(key, build(spec.look, spec.wear, spec.grow, view, col, moving ? beat : 0, spec.old)); }
   return stacks.get(key);
 }
 
 // one finished frame: {w, h, data}
-export function renderDog(look, { wear = {}, grow = 1, key = JSON.stringify([look, wear, grow]) } = {}, anim = 'idle', frame = 0) {
+export function renderDog(look, { wear = {}, grow = 1, old = 0, key = JSON.stringify([look, wear, grow, old]) } = {}, anim = 'idle', frame = 0) {
   const [frames, fps, poser] = ANIMS[anim], t = frame / frames, pose = { view: 'side', col: 0, hind: 0, front: 0, head: [0, 0], swing: NO, up: NO, tail: 0, air: 0, turn: 0, ...poser(t, frame) };
-  const { L, anchor: A } = stack({ look, wear, grow, key }, pose.view, pose.col, floor((frame / fps) * 6) % 4), side = pose.view === 'side', out = layer();
+  if (old > 0.6 && pose.view === 'side' && pose.head[1] < 3 && !pose.air) { pose.head = [pose.head[0], pose.head[1] + 3]; pose.tail += 0.5; } // a tired old dog carries head and tail lower
+  const { L, anchor: A } = stack({ look, wear, grow, old, key }, pose.view, pose.col, floor((frame / fps) * 6) % 4), side = pose.view === 'side', out = layer();
   const put = (x, y, c) => { if (x >= 0 && y >= 0 && x < W && y < H) out[y * W + x] = c; };
   const lay = (src, dx = 0, dy = 0) => { if (!src) return; dx = round(dx); dy = round(dy); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = src[y * W + x]; if (c) put(x + dx, y + dy, c); } };
   const swivel = (src, px, py, a, dy) => { if (abs(a) < 0.05) return lay(src, 0, dy); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = x - px, v = y - py - round(dy), b = a * min(1, hypot(u, v) / 12), c = cos(b), s = sin(b), sx = round(px + u * c + v * s), sy = round(py - u * s + v * c); if (sx >= 0 && sy >= 0 && sx < W && sy < H && src[sy * W + sx]) put(x, y, src[sy * W + sx]); } };
@@ -462,11 +470,11 @@ function plug(px) {
   }
 }
 // ---------- on the page ----------
-// opts: wear {hat, face, neck, body}, grow 0 (newborn puppy) to 1, mood happy | sad | sleep, still (no animation, full size), label (for screen readers)
+// opts: wear {hat, face, neck, body}, grow 0 (newborn puppy) to 1, old 0 to 1 (gray face), mood happy | sad | sleep, still (no animation, full size), label (for screen readers)
 export const scaleOf = (look, grow) => (0.66 + 0.34 * grow) * (0.55 + 0.41 * look.size); // how big the dog stands
-export function drawDog(look, { wear = {}, grow = 1, mood = 'happy', still = false, label = '' } = {}) {
-  const spec = JSON.stringify({ look, wear, grow: round(grow * 20) / 20 });
-  return h`<canvas class="dog" width="${W * HD}" height="${H * HD}" style="--s:${still ? 1 : scaleOf(look, grow).toFixed(3)}" data-spec="${spec}" data-mood="${mood}" ${still ? 'data-still' : ''} ${label ? h`role="img" aria-label="${label}"` : h`aria-hidden="true"`}></canvas>`;
+export function drawDog(look, { wear = {}, grow = 1, old = 0, mood = 'happy', still = false, label = '' } = {}) {
+  const spec = JSON.stringify({ look, wear, grow: round(grow * 20) / 20, old: round(old * 20) / 20 });
+  return h`<canvas class="dog" width="${W * HD}" height="${H * HD}" style="--s:${still ? (grow ? (0.72 + 0.28 * grow).toFixed(2) : 1) : scaleOf(look, grow).toFixed(3)}" data-spec="${spec}" data-mood="${mood}" ${still ? 'data-still' : ''} ${label ? h`role="img" aria-label="${label}"` : h`aria-hidden="true"`}></canvas>`;
 }
 
 const frames = new Map(); // finished frames, about 0.4 MB each: phones limit canvas memory
@@ -486,6 +494,8 @@ function paintDogs(now) {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, until = performance.now() + 24; // leave the page responsive while many new dogs appear
   for (const c of document.querySelectorAll('canvas.dog')) {
     if (c.still || performance.now() > until) continue;
+    const box = c.getBoundingClientRect();
+    if (!box.width || box.bottom < -200 || box.top > innerHeight + 200 || box.right < -200 || box.left > innerWidth + 200) continue; // painted once it comes near: phones limit canvas memory
     const host = c.closest('.pup, .actor'), trick = host && [...host.classList].find((x) => x.startsWith('t-'))?.slice(2);
     const anim = ANIMS[trick] ? trick : host?.classList.contains('walk') ? (c.closest('.g-run') ? 'run' : 'walk') : { sleep: 'sleep', sad: 'sad' }[c.dataset.mood] || 'idle';
     if (c.anim !== anim) { c.anim = anim; c.since = now; }

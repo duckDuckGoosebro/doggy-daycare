@@ -259,11 +259,37 @@ assert.throws(() => P.bred('Pug', 'Cat'), /breed/);
 assert.throws(() => P.bred('Pug', 'Beagle', 9), /breed/);
 for (const [text, pair] of Object.entries({ 'Lab / pit mix': ['Labrador Retriever', 'Pit Bull'], 'pitbull x husky': ['Pit Bull', 'Siberian Husky'], 'Golden Retriever mix': ['Golden Retriever', ''], 'Miniature Poodle mix': ['Poodle', ''], 'Goldendoodle': ['Goldendoodle', ''], 'Beagle': ['Beagle', ''], 'mutt': [undefined, ''] })) assert.deepEqual(M.guessParents(text), pair, text);
 
+// ---------- ages ----------
+for (const [age, years] of Object.entries({ 7: 7, '7 yrs old': 7, '6 months': 0.5, '10 weeks': 0.19, '1 year 6 months': 1.5, '1 1/2': 1.5, '3-4 years': 4, two: 2, '1/2027': 0, '5/12/2019': 7.67, 2019: 7.5, puppy: 0.4 })) assert.ok(Math.abs(M.yearsOld({ age }, t0) - years) < 0.03, `${age}: ${M.yearsOld({ age }, t0)}`);
+for (const age of ['', undefined, 'unknown', '99', 'constructor']) assert.equal(M.yearsOld({ age }, t0), null);
+const lab = (age, more) => M.lifeOf({ age, look: P.BREEDS['Labrador Retriever'], ...more }, t0), gray = (life) => Buffer.from(renderDog({ ...P.BREEDS['Labrador Retriever'], c1: '#3b363c' }, life).data.buffer).toString('hex');
+assert.deepEqual(['8 weeks', '1 year', '18 months', '4', '7', '10'].map((a) => lab(a).stage), ['Puppy', 'Puppy', 'Young dog', 'Adult', 'Older dog', 'Senior']);
+assert.deepEqual(['8 weeks', '1', '18 months', '4'].map((a) => lab(a).label), ['8 weeks old', '1 year old', '18 months old', '4 years old']);
+assert.ok(lab('1').grow < 0.5 && lab('3').grow === 1 && lab('4').old === 0 && lab('7').old > 0 && lab('10').old > lab('7').old);
+assert.equal(lab('6', { aged: t0 - 365.25 * 864e5 }).label, '7 years old'); // a year after it was written
+assert.notEqual(gray(lab('4')), gray(lab('10')));
+
+// ---------- typed colors ----------
+const dressed = (breed, color = '') => M.lookOf({ id: 'x', breed, color }), coats = ({ pattern, c1, c2 }) => [pattern, c1, c2], [BLACK, WHITE, RED, GRAY] = ['#3b363c', '#f8f4ec', '#b8642f', '#8f949c'];
+assert.deepEqual(coats(dressed('Black lab')).slice(0, 2), ['solid', BLACK]);
+assert.deepEqual(coats(dressed('Goldendoodle', 'red and gray')), ['patches', GRAY, RED]);
+assert.equal(dressed('red and gray goldendoodle').coat, 'curly');
+assert.deepEqual(coats(dressed('black and white pit bull')), ['tuxedo', BLACK, WHITE]);
+assert.deepEqual(coats(dressed('Pit mix', 'brindle')).slice(0, 1), ['brindle']);
+assert.deepEqual(coats(dressed('German Shepherd', 'black and tan')), ['saddle', '#c98b4e', BLACK]);
+assert.deepEqual(coats(dressed('brindle pit')), ['brindle', '#b5793f', '#4a3026']);
+assert.equal(dressed('tricolor beagle').pattern, 'saddle');
+for (const plain of ['Golden Retriever', 'Beagle', 'Merle Doodle', 'Blue Brindle Pit']) assert.deepEqual(dressed(plain), P.BREEDS[plain], plain);
+for (const text of ['tricolor beagle', 'light brown and white mutt', 'merle', 'red tri aussie', 'constructor', 'black white red gray pug']) P.checkLook(dressed(text));
+assert.deepEqual(M.guessParents('red pit mix'), ['Pit Bull', '']);
+
 // ---------- dog market ----------
 {
 const m = L.empty(), t1 = t0 + M.KEEP_FOR, buy = (who, id, now = t0) => M.buyDog(m, who, id, m.owners?.[id]?.ask || M.worth(m, id).price, now);
 for (const [id, energy] of [['Calm', 1], ['Wild', 5], ['Star', 3]]) L.saveDog(m, 'A', dog(id, { energy }));
 for (const who of ['A', 'B']) for (let i = 1; i <= 20; i++) L.dailyLogin(m, who, `2027-01-${String(i).padStart(2, '0')}`);
+const priced = (age) => { m.dogs.Star.age = age; const { price } = M.worth(m, 'Star'); delete m.dogs.Star.age; return price; };
+assert.ok(priced('3 months') > priced('4') && priced('4') > priced('12'));
 assert.ok(M.worth(m, 'Calm').price > M.worth(m, 'Star').price && M.worth(m, 'Star').price > M.worth(m, 'Wild').price); // wild dogs cost less
 const before = M.worth(m, 'Star').price, start = P.wallet(m, 'A'), total = () => P.wallet(m, 'A') + P.wallet(m, 'B');
 assert.throws(() => M.buyDog(m, 'A', 'Star', before - 5, t0), /now costs/);

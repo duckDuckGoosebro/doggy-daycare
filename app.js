@@ -1,8 +1,8 @@
 import * as L from './logic.js';
 import { h } from './html.js';
 import { ops as petRules, wallet, checkLook } from './pet.js';
-import { petUI, spriteForm, mountSprite, mixForm, readLook } from './pet-ui.js';
-import { lookOf, growOf, guessParents, ownerOf, worth } from './market.js';
+import { petUI, spriteForm, mountSprite, mixForm, spriteCards, readLook } from './pet-ui.js';
+import { lookOf, lifeOf, ageText, guessParents, ownerOf, worth } from './market.js';
 import { drawDog } from './dog-art.js';
 import { githubStore, demoStore, lock, unlock, userId, gh, canWrite } from './store.js';
 
@@ -123,7 +123,7 @@ const name = (id) => db.dogs[id]?.name || '?';
 const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const avatar = (d, cls = '') => d.photo
   ? h`<img class="avatar ${cls}" data-media="${JSON.stringify(d.photo)}" alt="${d.name}">`
-  : h`<span class="avatar ${cls}" aria-hidden="true">${d.id ? drawDog(lookOf(d), { still: true, grow: growOf(d) }) : d.name[0].toUpperCase()}</span>`; // a dog without a photo shows its sprite
+  : h`<span class="avatar ${cls}" aria-hidden="true">${d.id ? drawDog(lookOf(d), { still: true, ...lifeOf(d) }) : d.name[0].toUpperCase()}</span>`; // a dog without a photo shows its sprite
 const media = (m, training) => !m ? '' : m.type.startsWith('video')
   ? h`<video class="media" controls playsinline data-media="${JSON.stringify(m)}" data-training="${training}"></video>`
   : h`<img class="media" alt="" data-media="${JSON.stringify(m)}">`;
@@ -280,7 +280,7 @@ const views = {
   },
 
   new: () => dogForm(),
-  edit: (id) => dogForm(db.dogs[id]),
+  edit: (id) => dogForm(db.dogs[id]), // #edit/<dog>/sprite opens at the sprite
 
   dog(id) {
     const d = db.dogs[id];
@@ -289,13 +289,14 @@ const views = {
     const helpers = [...new Set((d.history || []).map((e) => e.who))].filter((w) => w !== d.createdBy);
     const together = [...new Set(photos.flatMap((p) => p.dogs))].filter((x) => x !== id);
     const meters = dogs().map((o) => [o, o.id === id ? null : L.friendship(db, id, o.id)]).filter(([, f]) => f !== null).sort((a, b) => b[1] - a[1]);
-    return h`<div class="row">${avatar(d, 'large')}<div class="grow"><h1>${d.name}</h1><div class="muted">${[d.breed, d.age, d.size === 'small' ? 'Small' : d.size === 'large' ? 'Large' : 'Medium'].filter(Boolean).join(' · ')}</div></div></div>
+    return h`<div class="row">${avatar(d, 'large')}<div class="grow"><h1>${d.name}</h1><div class="muted">${[[d.color, d.breed].filter(Boolean).join(' '), lifeOf(d).label || d.age, lifeOf(d).stage, d.size === 'small' ? 'Small' : d.size === 'large' ? 'Large' : 'Medium'].filter(Boolean).join(' · ')}</div></div></div>
+      <div class="card row dogcard">${drawDog(lookOf(d), lifeOf(d))}<span class="grow"><b>Their game sprite</b><div class="muted">${[lifeOf(d).stage, lifeOf(d).label].filter(Boolean).join(', ') || 'Add their age to draw them at the right age'}</div><a class="btn small" href="#edit/${id}/sprite">Change sprite</a></span></div>
       ${d.createdBy ? h`<p>Created by <b>${person(d.createdBy)}</b> <span class="muted">${when(d.createdAt)}</span>${helpers.length ? h`<br>Added to by ${helpers.map((w, i) => h`${i ? ', ' : ''}<b>${person(w)}</b>`)}` : ''}</p>` : ''}
       <p><span class="tag">Energy ${L.energyOf(d)}/5</span>${L.yardsOf(d).map((y) => h`<span class="tag">Does well in ${L.YARDS[y]}</span>`)}${d.best ? h`<span class="tag"><b>★ BEST in ${L.YARDS[d.best]}</b></span>` : ''}${d.shy ? h`<span class="tag">Shy</span>` : ''}${d.noSmalls ? h`<span class="tag warn">Can't go into Smalls</span>` : ''}${d.lays ? h`<span class="tag">Likes to lie down</span>` : ''}</p>
       <p><button class="small primary" data-act="best" data-dog="${id}">★ Find their BEST yard</button></p>
       <div class="card">${d.allergies ? h`<p class="warn">Allergies: ${d.allergies}</p>` : h`<p>No allergies listed</p>`}${d.tricks ? h`<p><b>Tricks:</b> ${d.tricks}</p>` : ''}${d.notes ? h`<p><b>Notes:</b> ${d.notes}</p>` : ''}</div>
       <a class="btn" href="#edit/${id}">Edit profile</a>
-      <div class="card row dogcard">${drawDog(lookOf(d), { grow: growOf(d) })}<span class="grow"><b>${ownerOf(db, id) ? `Owned by ${ownerOf(db, id)}` : 'No owner yet'}</b><div class="muted">Worth ${worth(db, id).price} points</div><a class="btn small" href="#pet/${encodeURIComponent(me)}/dog-${id}">${ownerOf(db, id) === me ? 'Play, sell or trade' : ownerOf(db, id) ? 'Make an offer' : `Buy ${d.name}`}</a></span></div>
+      <div class="card row between"><span><b>${ownerOf(db, id) ? `Owned by ${ownerOf(db, id)}` : 'No owner yet'}</b><div class="muted">Worth ${worth(db, id).price} points</div></span><a class="btn small" href="#pet/${encodeURIComponent(me)}/dog-${id}">${ownerOf(db, id) === me ? 'Play, sell or trade' : ownerOf(db, id) ? 'Make an offer' : `Buy ${d.name}`}</a></div>
       <h2>Energy: ${L.energyOf(d)}/5</h2><p class="muted">How are they with you? Most votes wins.</p>
       <div class="row">${[1, 2, 3, 4, 5].map((v) => h`<button class="small ${d.votes?.[me] === v ? 'primary' : ''}" aria-pressed="${d.votes?.[me] === v}" data-act="vote" data-dog="${id}" data-level="${v}">${v}</button>`)}</div>
       <p class="muted">1 very mellow, 3 balanced, 5 wild</p>
@@ -398,8 +399,9 @@ function dogForm(d) {
   return h`<h1>${d ? 'Edit ' + d.name : 'Create new dog'}</h1><form data-form="dog" data-dog="${v.id}">
     <label for="name">Name</label><input id="name" name="name" value="${v.name}" required>
     <label for="pic">Profile photo</label><input id="pic" type="file" name="file" accept="image/*">
-    ${text('breed', 'Breed')}${text('age', 'Age')}
-    <h2>Their game sprite</h2><p class="muted">Made from the breed you typed. For a mutt, type both (like "lab / pit mix") or pick the second one here. Pick their color, or change any part.</p>${mixForm(...guessParents(v.breed))}${spriteForm(lookOf(v))}
+    ${text('breed', 'Breed (for a mutt, type both: "lab / pit mix")')}<label for="color">Coat colors</label><input id="color" name="color" value="${v.color}" placeholder="black, red and gray, blue merle…"><label for="age">Age or birthday</label><input id="age" name="age" value="${ageText(v)}" placeholder="7 years, 5 months or 4/20/2021"><p class="muted">The game draws them at this age: small puppies, full size from about 2 years, gray faces when old. They get older by themselves.</p>
+    <h2 id="sprite">Their game sprite</h2><p class="muted">Made from the breed, colors and age above, and used in the game and the dog market. Not quite them? Pick another dog, then a coat, or change any part.</p>
+    ${spriteForm(lookOf(v), {}, v.age, h`<label for="find">Pick the dog that looks most like them</label>${spriteCards('l-sprite')}${mixForm(...guessParents(v.breed))}`)}
     <label for="size">Size</label><select id="size" name="size">${options([['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], v.size)}</select>
     <label for="energy">Energy</label><select id="energy" name="energy">${options([[1, '1 - very mellow'], [2, '2 - relaxed'], [3, '3 - balanced'], [4, '4 - excitable'], [5, '5 - wild']], v.energy)}</select>
     <label>Does well in (tick all that fit)</label><div class="picks">${Object.entries(L.YARDS).map(([y, label]) => h`<label class="check"><input type="checkbox" name="yards" value="${y}" ${L.yardsOf(v).includes(y) ? 'checked' : ''}>${label}</label>`)}</div>
@@ -466,6 +468,7 @@ function render() {
   if (key === 'pet') bar.hidden = true; // full screen, with its own way out
   const scrolled = app.dataset.page === location.hash ? app.querySelector('.petbody')?.scrollTop : 0;
   app.innerHTML = views[key](id, sub);
+  if (sub === 'sprite' && app.dataset.page !== location.hash) setTimeout(() => app.querySelector('#sprite')?.scrollIntoView());
   app.dataset.page = location.hash;
   if (scrolled) app.querySelector('.petbody').scrollTop = scrolled;
   for (const v of app.querySelectorAll('video[data-media]')) old.get(v.dataset.media) && v.replaceWith(old.get(v.dataset.media)); // keep the viewer's place
@@ -667,7 +670,9 @@ const forms = {
     const id = form.dataset.dog, photo = await prepare(f.get('file'));
     const dog = { id, friends: f.getAll('friends'), avoid: f.getAll('avoid'), shy: f.has('shy'), lays: f.has('lays'), noSmalls: f.has('noSmalls'), energy: Number(f.get('energy')), look: checkLook(readLook(form)) };
     dog.yards = f.getAll('yards');
-    for (const k of ['name', 'breed', 'age', 'size', 'allergies', 'tricks', 'notes']) dog[k] = f.get(k).trim();
+    for (const k of ['name', 'breed', 'color', 'age', 'size', 'allergies', 'tricks', 'notes']) dog[k] = f.get(k).trim();
+    const old = db.dogs[id], same = old && dog.age === ageText(old); // an untouched age keeps counting from when it was written
+    Object.assign(dog, same ? { age: old.age || '', aged: old.aged || old.createdAt || Date.now() } : { aged: Date.now() });
     if (photo) dog.photo = photo;
     if (dog.friends.some((x) => dog.avoid.includes(x))) throw new Error('A dog cannot be both a friend and kept apart');
     if (await save((x) => L.saveDog(x, me, dog), `save ${dog.name}`)) location.hash = `dog/${id}`;

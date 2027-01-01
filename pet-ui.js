@@ -17,9 +17,13 @@ const LOOKS = ['coat', 'pattern', 'ears', 'tail', 'extra', 'c1', 'c2', 'c3', 'ey
 
 // ---------- the sprite maker, shared by the virtual dog and the day care profiles. Every field starts with l- ----------
 const pickOne = (k, label, list, v) => h`<div><label for="l-${k}">${label}</label><select id="l-${k}" name="l-${k}">${Object.entries(list).map(([id, text]) => h`<option value="${id}" ${id === v ? 'selected' : ''}>${text}</option>`)}</select></div>`;
-const preview = (look, wear) => h`<figure>${drawDog(look, { grow: 0, wear })}<figcaption>As a puppy</figcaption></figure><figure>${drawDog(look, { wear })}<figcaption>All grown up</figcaption></figure>`;
+const figure = (look, opts, text) => h`<figure>${drawDog(look, opts)}<figcaption>${text}</figcaption></figure>`;
+const preview = (look, wear, age) => { // a day care dog (with an age) is shown as it is today
+  const now = M.lifeOf({ age, look }), today = figure(look, { ...now, wear }, `Now: ${now.label}`);
+  return h`${now.label && now.stage === 'Puppy' ? today : figure(look, { grow: 0, wear }, 'As a puppy')}${now.label && now.stage !== 'Puppy' ? today : figure(look, { wear }, 'All grown up')}`;
+};
 const coat = (look, { name, ...paint }) => ({ ...look, ...paint });
-export const spriteForm = (look, wear) => h`<div class="preview" id="preview">${preview(look, wear)}</div>
+export const spriteForm = (look, wear, age, picker = '') => h`<div class="preview" id="preview">${preview(look, wear, age)}</div>${picker}
   <label>Coat color (${M.COLORS.length} to pick from)</label><div class="coats">${M.COLORS.map((c, i) => h`<label><input type="radio" name="l-paint" value="${i}" ${['pattern', 'c1', 'c2', 'c3'].every((k) => look[k] === c[k]) ? 'checked' : ''}>${drawDog(coat(look, c), { still: true })}<span>${c.name}</span></label>`)}</div>
   <p><button type="button" data-act="pet-random">${sprite('sparkle')} Surprise me</button></p>
   <details><summary>Fine-tune every part</summary>
@@ -34,31 +38,36 @@ export const readLook = (form) => {
 const fill = (form, values) => { for (const [k, v] of Object.entries(values)) if (form.elements[`l-${k}`]) form.elements[`l-${k}`].value = v; };
 function showLook(form, wear, coats) {
   const look = readLook(form);
-  form.querySelector('#preview').innerHTML = preview(look, wear);
+  form.querySelector('#preview').innerHTML = preview(look, wear, form.elements.age?.value);
   if (coats) form.querySelectorAll('.coats canvas').forEach((c, i) => relook(c, coat(look, M.COLORS[i])));
 }
 export function mountSprite(form, parents, wear = {}) {
   mountMix(form, parents, (look) => { fill(form, look); showLook(form, wear, true); });
   form.addEventListener('input', (e) => {
     if (e.target.name === 'l-paint') fill(form, M.COLORS[e.target.value]);
-    if (e.target.name?.startsWith('l-')) showLook(form, wear);
+    if (e.target.name === 'l-sprite') fill(form, P.BREEDS[e.target.value]);
+    if (e.target.name?.startsWith('l-') || e.target.name === 'age') showLook(form, wear);
   });
+  form.querySelector('#find')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); }); // searching must not save the form
   form.addEventListener('change', (e) => { // the coat gallery follows once the choice is made
     if (e.target.name?.startsWith('l-') && e.target.name !== 'l-paint') showLook(form, wear, true);
   });
 }
 // "Mix with" makes the chosen breed a mutt: the litter appears and any pup can be picked
-const litter = (a, b, on) => !a || !b || a === b ? '' : h`${Array.from({ length: P.LITTER }, (_, i) => h`<label><input type="radio" name="pup" value="${i}" ${on && !i ? 'checked' : ''}>${drawDog(P.mutt(a, b, i), { still: true })}<span>Puppy ${i + 1}</span></label>`)}`;
-export const mixForm = (a, b) => h`<label for="mix">Mix with another breed (makes a mutt)</label><select id="mix" name="mix"><option value="">No mix</option>${Object.keys(P.BREEDS).map((k) => h`<option ${k === b ? 'selected' : ''}>${k}</option>`)}</select><div class="breeds" id="litter" role="group" aria-label="Pick a puppy from the litter">${litter(a, b)}</div>`;
+const litter = (a, b, on) => !a || !b || a === b ? '' : h`${Array.from({ length: P.LITTER }, (_, i) => h`<label><input type="radio" name="pup" value="${i}" ${on && !i ? 'checked' : ''}>${drawDog(P.mutt(a, b, i), { still: true })}<span>Mix ${i + 1}</span></label>`)}`;
+export const mixForm = (a, b) => h`<label for="mix">Mix with another breed (makes a mutt)</label><select id="mix" name="mix"><option value="">No mix</option>${Object.keys(P.BREEDS).map((k) => h`<option ${k === b ? 'selected' : ''}>${k}</option>`)}</select><div class="breeds" id="litter" role="group" aria-label="Pick how the mix looks">${litter(a, b)}</div>`;
+// every sprite there is, to pick by eye. kind: the field it fills
+export const spriteCards = (kind, { picked, grow = 1 } = {}) => h`<input type="search" id="find" placeholder="Search ${Object.keys(P.BREEDS).length} dogs" aria-label="Search dogs by breed"><div class="breeds ${kind === 'breed' ? '' : 'pick'}">${Object.entries(P.BREEDS).map(([b, look]) => h`<label data-name="${b.toLowerCase()}"><input type="radio" name="${kind}" value="${b}" ${b === picked ? 'checked' : ''}>${drawDog(look, { grow, still: true })}<span>${b}</span></label>`)}</div>`;
 // parents(breed field): [first, second]. No second one: keep what is picked. use(look): a new dog was picked
 export function mountMix(form, parents, use) {
   form.addEventListener('change', ({ target: { name, value } }) => {
-    if (!['breed', 'mix', 'pup'].includes(name)) return;
+    if (!['breed', 'mix', 'pup', 'color'].includes(name)) return;
     const { breed, mix } = form.elements, [a, b] = parents(breed.value);
     if (name === 'breed' && b !== undefined) mix.value = b;
     if (name !== 'pup') form.querySelector('#litter').innerHTML = litter(a, mix.value, true);
     const look = a && mix.value && a !== mix.value ? P.mutt(a, mix.value, name === 'pup' ? value : 0) : P.BREEDS[a || mix.value];
-    if (look) use(look);
+    const { color } = form.elements; // only a day care dog has this field: its words pick the colors
+    if (look || color) use(color ? M.colored(breed.value, color.value, look || readLook(form)) : look);
   });
 }
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -70,13 +79,13 @@ export function petUI(ctx) {
   // the pet as shown: when a day care dog is out, it takes your own dog's place
   const shown = (who) => {
     const pet = petOf(who), dog = pet?.lead && M.ownerOf(ctx.db, pet.lead) === who && ctx.db.dogs[pet.lead];
-    return dog ? { ...pet, name: dog.name, breed: dog.breed || 'Day care dog', look: M.lookOf(dog), size: M.growOf(dog) } : pet;
+    return dog ? { ...pet, name: dog.name, breed: dog.breed || 'Day care dog', look: M.lookOf(dog), life: M.lifeOf(dog) } : pet;
   };
-  const mine = () => shown(ctx.me), growOf = (pet) => pet.size ?? P.growth(pet);
+  const mine = () => shown(ctx.me), growOf = (pet) => pet.life?.grow ?? P.growth(pet), pace = (life) => (life ? 1 + life.old * 0.8 - (life.stage === 'Puppy' ? 0.2 : 0) : 1); // old dogs take their time
   const link = (who, sub = '') => `#pet/${encodeURIComponent(who)}${sub && '/' + sub}`;
   const lowest = (pet) => Object.entries(P.needs(pet, now())).sort((a, b) => a[1] - b[1])[0];
   const mood = (pet) => P.isAsleep(pet, now()) ? 'sleep' : lowest(pet)[1] < 30 ? 'sad' : 'happy';
-  const draw = (pet, opts) => drawDog(pet.look, { wear: pet.wear, grow: growOf(pet), mood: mood(pet), ...opts });
+  const draw = (pet, opts) => drawDog(pet.look, { wear: pet.wear, grow: growOf(pet), old: pet.life?.old, mood: mood(pet), ...opts });
   const purse = () => h`<b class="purse" id="purse" title="Points to spend">${sprite('coin')} ${P.wallet(ctx.db, ctx.me)}</b>`;
 
   // does one thing and cheers for anything it unlocked
@@ -85,7 +94,7 @@ export function petUI(ctx) {
     const out = ctx.act(op, ...args), pet = mine();
     if (had) {
       const won = P.petBadges(pet).filter((b, i) => b.tier > had.badges[i].tier);
-      const news = [P.stage(pet) !== had.stage && `${pet.name} is growing up: ${P.stage(pet)}!`, P.level(pet) > had.level && `Level ${P.level(pet)}: +${P.LEVEL_POINTS} points`,
+      const news = [!pet.life && P.stage(pet) !== had.stage && `${pet.name} is growing up: ${P.stage(pet)}!`, P.level(pet) > had.level && `Level ${P.level(pet)}: +${P.LEVEL_POINTS} points`,
         ...won.map((b) => `Badge: ${b.name} (${TIERS[b.tier]}): +${P.BADGE_POINTS[b.tier - 1]} points`)].filter(Boolean);
       cheered = news.length > 0;
       if (cheered) { ctx.toast(news.join(' · ')); play('level'); }
@@ -100,8 +109,8 @@ export function petUI(ctx) {
   // up to three more of your dogs wander around with the one that is out
   const pals = (pet, who) => {
     const raw = petOf(who), lead = shown(who) !== raw && raw.lead;
-    return [...(lead ? [{ name: raw.name, look: raw.look, size: P.growth(raw) }] : []), ...M.ownedBy(ctx.db, who).filter((id) => id !== lead).map((id) => ({ name: ctx.db.dogs[id].name, look: M.lookOf(ctx.db.dogs[id]), size: M.growOf(ctx.db.dogs[id]) }))].slice(0, 3)
-      .map((p, i) => h`<div class="pup pal" style="left:${[24, 76, 46][i]}%;bottom:${[20, 24, 30][i]}%"><button class="pat" data-act="pet-pal" aria-label="Pet ${p.name}"><i class="hit"></i>${drawDog(p.look, { grow: p.size, mood: P.isAsleep(pet, now()) ? 'sleep' : 'happy' })}</button></div>`);
+    return [...(lead ? [{ name: raw.name, look: raw.look, life: { grow: P.growth(raw), old: 0 } }] : []), ...M.ownedBy(ctx.db, who).filter((id) => id !== lead).map((id) => ({ name: ctx.db.dogs[id].name, look: M.lookOf(ctx.db.dogs[id]), life: M.lifeOf(ctx.db.dogs[id]) }))].slice(0, 3)
+      .map((p, i) => h`<div class="pup pal" style="left:${[24, 76, 46][i]}%;bottom:${[20, 24, 30][i]}%" data-pace="${pace(p.life)}"><button class="pat" data-act="pet-pal" aria-label="Pet ${p.name}"><i class="hit"></i>${drawDog(p.look, { ...p.life, mood: P.isAsleep(pet, now()) ? 'sleep' : 'happy' })}</button></div>`);
   };
   const scene = (pet, who, own = who === ctx.me) => h`<div class="scene room-${pet.room} ${P.isAsleep(pet, now()) ? 'night' : ''}" id="scene">
     ${pet.decor.map((id, i) => h`<span class="prop" style="left:${decorAt[i][0]}%;bottom:${decorAt[i][1]}%">${itemSprite(P.ITEMS[id])}</span>`)}
@@ -114,8 +123,8 @@ export function petUI(ctx) {
 
   function status(pet) {
     const lvl = P.level(pet), from = P.xpFor(lvl), to = P.xpFor(lvl + 1), grown = Math.floor(growOf(pet) * 100);
-    return h`<div class="row between"><h1>${pet.name}</h1><span class="tag">${pet.size ? 'Day care dog' : P.stage(pet)} · Level ${lvl}</span></div>
-      <p class="muted">${pet.breed} · ${grown < 100 && !pet.size ? `${grown}% grown. Care, play and walks help them grow up` : 'all grown up'}</p>
+    return h`<div class="row between"><h1>${pet.name}</h1><span class="tag">${pet.life ? pet.life.stage || 'Day care dog' : P.stage(pet)} · Level ${lvl}</span></div>
+      <p class="muted">${pet.breed} · ${pet.life ? pet.life.label || 'age not known' : grown < 100 ? `${grown}% grown. Care, play and walks help them grow up` : 'all grown up'}</p>
       <meter class="xp" min="${from}" max="${to}" value="${pet.xp}" aria-label="Progress to level ${lvl + 1}"></meter>`;
   }
 
@@ -134,12 +143,11 @@ export function petUI(ctx) {
       <p class="muted center">Tap the ground and ${pet.name} walks there.</p>`;
   }
 
-  const breedCards = h`<input type="search" id="find" placeholder="Search ${Object.keys(P.BREEDS).length} breeds" aria-label="Search breeds"><div class="breeds">${Object.entries(P.BREEDS).map(([b, look], i) => h`<label data-name="${b.toLowerCase()}"><input type="radio" name="breed" value="${b}" ${i ? '' : 'checked'}>${drawDog(look, { grow: 0, still: true })}<span>${b}</span></label>`)}</div>`;
   const adopt = () => h`<h1>Adopt a puppy</h1><p>Pick a breed, or mix two for a mutt. Your puppy grows up as you care for it. You can change colors, ears, tail and more at any time.</p>
     <form data-form="petadopt" id="petform"><div class="preview" id="preview">${preview(Object.values(P.BREEDS)[0])}</div>
       <label for="petname">Puppy's name</label><input id="petname" name="name" maxlength="20" required>
       ${mixForm()}
-      <label for="find">Breed</label>${breedCards}<p class="stick"><button class="primary big">Adopt</button></p></form>`;
+      <label for="find">Breed</label>${spriteCards('breed', { picked: Object.keys(P.BREEDS)[0], grow: 0 })}<p class="stick"><button class="primary big">Adopt</button></p></form>`;
 
   const look = (pet, [a, b] = pet.breed.split(' x ')) => h`<h1>Customize ${pet.name}</h1><form data-form="petlook" id="petform">
     <label for="petname">Name</label><input id="petname" name="name" maxlength="20" required value="${pet.name}">
@@ -184,15 +192,15 @@ export function petUI(ctx) {
 
   // ---------- the dog market ----------
   const points = (n) => h`<b class="price">${sprite('coin')} ${n}</b>`;
-  const dogPic = (dog, still = true) => drawDog(M.lookOf(dog), { still, grow: M.growOf(dog) });
+  const dogPic = (dog, still = true) => drawDog(M.lookOf(dog), { still, ...M.lifeOf(dog) });
   const tagOf = (id) => { const own = ctx.db.owners?.[id]; return own?.who === ctx.me ? 'Yours' : own?.ask ? `${own.who} is selling` : own ? `Owned by ${own.who}` : 'Free to buy'; };
-  const dogCard = (id) => { const dog = ctx.db.dogs[id], own = ctx.db.owners?.[id]; return h`<a class="card center dogcard ${own?.who === ctx.me ? 'mine' : ''}" data-name="${dog.name.toLowerCase()}" href="${link(ctx.me, `dog-${id}`)}">${dogPic(dog)}<b>${dog.name}</b><span class="muted">${tagOf(id)}</span>${points(own?.ask || M.worth(ctx.db, id).price)}</a>`; };
+  const dogCard = (id) => { const dog = ctx.db.dogs[id], own = ctx.db.owners?.[id]; return h`<a class="card center dogcard ${own?.who === ctx.me ? 'mine' : ''}" data-name="${dog.name.toLowerCase()}" href="${link(ctx.me, `dog-${id}`)}">${dogPic(dog)}<b>${dog.name}</b><span class="muted">${M.lifeOf(dog).label || 'Age not set'}</span><span class="muted">${tagOf(id)}</span>${points(own?.ask || M.worth(ctx.db, id).price)}</a>`; };
   const offerCard = (t) => { const name = (id) => ctx.db.dogs[id].name, deal = [t.give && name(t.give), t.points && `${t.points} points`].filter(Boolean).join(' and ');
     return h`<div class="card offer">${t.give ? dogPic(ctx.db.dogs[t.give]) : sprite('coin')}${sprite('swap')}${dogPic(ctx.db.dogs[t.want])}<p>${t.to === ctx.me ? h`<b>${t.from}</b> offers ${deal} for <b>${name(t.want)}</b>` : h`You offered <b>${t.to}</b> ${deal} for <b>${name(t.want)}</b>`}</p>
       <div class="row">${t.to === ctx.me ? h`<button class="small primary" data-act="mk-answer" data-id="${t.id}" data-yes="1">Accept</button>` : ''}<button class="small" data-act="mk-answer" data-id="${t.id}">${t.to === ctx.me ? 'No thanks' : 'Take it back'}</button></div></div>`; };
   function market() {
     const own = M.ownedBy(ctx.db, ctx.me), offers = M.offersFor(ctx.db, ctx.me), rest = Object.keys(ctx.db.dogs).filter((id) => !own.includes(id)).map((id) => [id, M.worth(ctx.db, id).price]).sort((a, b) => b[1] - a[1]).map(([id]) => id);
-    return h`<h1>Dog market</h1><p>Own the dogs from the day care. Each one has a single owner. Photos, friends and visits make a dog worth more. Wild dogs cost less.</p>
+    return h`<h1>Dog market</h1><p>Own the dogs from the day care. Each one has a single owner. Photos, friends and visits make a dog worth more. Puppies cost more, seniors and wild dogs less.</p>
       ${offers.length ? h`<h2>Offers</h2>${offers.map(offerCard)}` : ''}
       ${own.length ? h`<h2>Your dogs (${own.length})</h2><div class="goods">${own.map(dogCard)}</div>` : ''}
       <h2>All dogs</h2><input type="search" id="find" placeholder="Search by name" aria-label="Search dogs by name"><div class="goods">${rest.map(dogCard)}</div>${rest.length ? '' : h`<p class="muted">No dogs here yet.</p>`}
@@ -204,7 +212,7 @@ export function petUI(ctx) {
     const own = ctx.db.owners?.[id], yours = own?.who === ctx.me, w = M.worth(ctx.db, id), cost = own?.ask || w.price, have = P.wallet(ctx.db, ctx.me), mineToo = M.ownedBy(ctx.db, ctx.me), out = petOf(ctx.me)?.lead === id, early = yours && now() - own.since < M.KEEP_FOR;
     const gain = yours && own.paid ? w.price - own.paid : 0;
     return h`<div class="scene room-yard still"><div class="pup" style="left:50%">${dogPic(dog, false)}</div></div>
-      <div class="row between"><h1>${dog.name}</h1>${points(w.price)}</div><p class="muted">${dog.breed || 'Day care dog'} · ${tagOf(id)}${gain ? ` · ${gain > 0 ? `up ${gain}` : `down ${-gain}`} since you got them` : ''}</p>
+      <div class="row between"><h1>${dog.name}</h1>${points(w.price)}</div><p class="muted">${[dog.breed || 'Day care dog', w.life.label, w.life.stage].filter(Boolean).join(' · ')}<br>${tagOf(id)}${gain ? ` · ${gain > 0 ? `up ${gain}` : `down ${-gain}`} since you got them` : ''}</p>
       ${!own || own.ask && !yours ? h`<button class="primary big" data-act="mk-buy" data-id="${id}" data-price="${cost}" ${have < cost ? 'disabled' : ''}>${have < cost ? `You need ${cost - have} more points` : `Buy for ${cost} points`}</button>` : ''}
       ${yours ? h`<div class="dos two"><button class="do ${out ? 'primary' : ''}" data-act="mk-lead" data-id="${out ? '' : id}" ${petOf(ctx.me) ? '' : 'disabled'}>${sprite('home')}${out ? 'Is out to play' : 'Play with them'}</button>
         <button class="do" data-act="mk-sell" data-id="${id}" data-price="${M.sellPrice(ctx.db, id)}" ${early ? 'disabled' : ''}>${sprite('coin')}Sell for ${M.sellPrice(ctx.db, id)}</button></div>
@@ -213,8 +221,8 @@ export function petUI(ctx) {
       ${own && !yours ? h`<form class="card" data-form="mkoffer" data-id="${id}"><b>Make ${own.who} an offer</b><label for="give">One of your dogs</label><select id="give" name="give"><option value="">No dog</option>${mineToo.map((x) => h`<option value="${x}">${ctx.db.dogs[x].name} (worth ${M.worth(ctx.db, x).price})</option>`)}</select>
         <label for="pts">Points on top</label><input id="pts" name="points" type="number" inputmode="numeric" min="0" max="${Math.max(0, have)}"><p><button class="primary">Send offer</button></p></form>` : ''}
       ${M.offersFor(ctx.db, ctx.me).filter((t) => t.want === id || t.give === id).map(offerCard)}
-      <h2>Why this price</h2><div class="card">${[['Photos and videos', w.photos], ['Dog friends', w.friends], ['Good notes with other dogs', w.notes], ['Day care visits', w.visits]].map(([label, n]) => h`<div class="row between"><span>${label}</span><b>${n}</b></div>`)}<div class="row between"><span>Energy (wild dogs cost less)</span><b>${w.energy}/5</b></div></div>
-      <p><a class="btn small" href="#dog/${id}">Day care profile</a></p>`;
+      <h2>Why this price</h2><div class="card">${[['Photos and videos', w.photos], ['Dog friends', w.friends], ['Good notes with other dogs', w.notes], ['Day care visits', w.visits]].map(([label, n]) => h`<div class="row between"><span>${label}</span><b>${n}</b></div>`)}<div class="row between"><span>Age (puppies cost more, seniors less)</span><b>${w.life.label || 'Not set'}</b></div><div class="row between"><span>Energy (wild dogs cost less)</span><b>${w.energy}/5</b></div></div>
+      <p><a class="btn small" href="#dog/${id}">Day care profile</a> <a class="btn small" href="#edit/${id}/sprite">Change sprite</a></p>`;
   }
 
   // full screen: a title bar with a way out, the page, and the section buttons at the bottom
@@ -244,7 +252,7 @@ export function petUI(ctx) {
   async function walkTo(x, fast = 1) {
     const pup = $('#pup'), to = Math.min(84, Math.max(16, x)), mineTask = ++task;
     if (!pup) return false;
-    const ms = Math.abs(to - pos) * 42 / fast;
+    const ms = (Math.abs(to - pos) * 42 * pace(mine()?.life)) / fast;
     pup.classList.toggle('flip', to < pos);
     pup.classList.add('walk');
     pup.style.transition = `left ${ms}ms linear`;
@@ -341,7 +349,7 @@ export function petUI(ctx) {
 
   // a day care dog strolls about on its own
   async function wander(el) {
-    const from = parseFloat(el.style.left), to = 14 + Math.random() * 72, ms = Math.abs(to - from) * 55;
+    const from = parseFloat(el.style.left), to = 14 + Math.random() * 72, ms = Math.abs(to - from) * 55 * el.dataset.pace;
     if (el.classList.contains('walk')) return;
     el.classList.toggle('flip', to < from); el.classList.add('walk');
     el.style.transition = `left ${ms}ms linear`; el.style.left = `${to}%`;

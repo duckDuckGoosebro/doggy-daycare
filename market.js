@@ -23,10 +23,37 @@ export const COLORS = [
 
 const NICKNAMES = { lab: 'Labrador Retriever', golden: 'Golden Retriever', gsd: 'German Shepherd', doodle: 'Labradoodle', pit: 'Pit Bull', pitbull: 'Pit Bull', pittie: 'Pit Bull', staffy: 'Pit Bull', aussie: 'Australian Shepherd', frenchie: 'French Bulldog', heeler: 'Australian Cattle Dog', yorkie: 'Yorkshire Terrier', husky: 'Siberian Husky', berner: 'Bernese Mountain Dog', doxie: 'Dachshund', malinois: 'Belgian Malinois', schnauzer: 'Miniature Schnauzer', gsp: 'German Shorthaired Pointer', rottie: 'Rottweiler', poo: 'Poodle', dane: 'Great Dane', dobie: 'Doberman' };
 const score = (s) => [...s].reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, 7);
+// color and marking words people write about a dog
+const PAINTS = { black: '#3b363c', white: '#f8f4ec', cream: '#f0dcb4', ivory: '#f5ead2', yellow: '#e8cf98', blonde: '#e8cf98', golden: '#e3ad60', gold: '#e3ad60', apricot: '#e9a66e', orange: '#dd8738', red: '#b8642f', rust: '#a84a22', ginger: '#c9692f', copper: '#b8642f',
+  tan: '#c98b4e', fawn: '#dbb37d', sand: '#dbb37d', sable: '#a06a3c', brown: '#74492c', chocolate: '#74492c', liver: '#6b412a', gray: '#8f949c', grey: '#8f949c', silver: '#a9aeb6', blue: '#6d7f93', lilac: '#b3a0a8', pink: '#f58fb6', purple: '#7d55b5', green: '#8cc63f' };
+const MARKS = { brindle: 'brindle', merle: 'merle', spots: 'spots', spotted: 'spots', speckled: 'spots', ticked: 'spots', roan: 'spots', dapple: 'merle', harlequin: 'merle', patches: 'patches', patched: 'patches', patchy: 'patches', parti: 'patches', piebald: 'patches', pied: 'patches', saddle: 'saddle', tuxedo: 'tuxedo', mask: 'mask', masked: 'mask', solid: 'solid', tricolor: 'tuxedo', tri: 'tuxedo' };
+const wordsOf = (text) => String(text || '').toLowerCase().match(/[a-z]+/g) || [];
+const isPaint = (w) => w !== 'golden' && (Object.hasOwn(PAINTS, w) || Object.hasOwn(MARKS, w));
+const light = (hex) => [3, 4, 1].reduce((n, k, i) => n + k * parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16), 0);
+const toward = (hex, to, k) => `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + to * k).toString(16).padStart(2, '0')).join('')}`;
+// a look in the colors the text talks about: "black lab", "red and gray goldendoodle", "blue merle", "light brown and white"
+export function colored(breed, color, look) {
+  const named = wordsOf(guessParents(breed).join(' ')), words = [...wordsOf(breed).filter((w) => !named.includes(w)), ...wordsOf(color)], marks = words.find((w) => Object.hasOwn(MARKS, w));
+  const colors = [...new Set(words.flatMap((w, i) => (Object.hasOwn(PAINTS, w) ? [{ light: toward(PAINTS[w], 255, 0.35), dark: toward(PAINTS[w], 20, 0.35) }[words[i - 1]] || PAINTS[w]] : [])))].slice(0, 3);
+  if (/^tri/.test(marks) && colors.length < 3) colors.splice(0, 3, PAINTS.black, PAINTS.white, PAINTS.red);
+  if (!colors.length && !marks) return look;
+  const [a, b, c] = colors.length ? colors.sort((x, y) => light(x) - light(y)) : [look.c1]; // dark to light
+  if (!colors.length && marks === 'brindle') return { ...look, pattern: 'brindle', c1: '#b5793f', c2: '#4a3026', c3: '#b5793f' };
+  if (!colors.length && MARKS[marks] === 'merle') return look.pattern === 'merle' ? look : { ...look, pattern: 'merle', c1: '#93a3b8', c2: '#3b3f49', c3: PAINTS.white };
+  const pattern = /^tri/.test(marks) && ['saddle', 'merle'].includes(look.pattern) ? look.pattern : marks ? MARKS[marks] : colors.length < 2 ? look.pattern : look.pattern !== 'solid' ? look.pattern : light(c || b) < light(PAINTS.cream) ? 'patches' : 'tuxedo';
+  if (c) return pattern === 'tuxedo' || pattern === 'points' || pattern === 'belly' ? { ...look, pattern, c1: a, c2: c, c3: b } : { ...look, pattern, c1: pattern === 'saddle' ? b : c, c2: a, c3: pattern === 'saddle' ? c : b };
+  if (b) return ['tuxedo', 'points', 'belly', 'solid'].includes(pattern) ? { ...look, pattern, c1: a, c2: b, c3: b } : { ...look, pattern, c1: b, c2: a, c3: b };
+  if (pattern === 'merle') return { ...look, pattern, c1: toward(a, 255, 0.3), c2: toward(a, 20, 0.6), c3: look.pattern === 'merle' ? look.c3 : PAINTS.white };
+  if (pattern === 'brindle') return { ...look, pattern, c1: a, c2: toward(a, 20, 0.6), c3: a };
+  if ((pattern === 'patches' || pattern === 'spots') && a !== PAINTS.white) return { ...look, pattern, c1: PAINTS.white, c2: a, c3: PAINTS.white };
+  const second = { saddle: PAINTS.black, mask: PAINTS.black, tuxedo: PAINTS.white }[pattern]; // markings just asked for need a color of their own
+  return { ...look, pattern, c1: a, c2: marks && look.pattern !== pattern && second || (look.c2 === look.c1 ? a : look.c2), c3: look.c3 === look.c1 ? a : look.c3 };
+}
 // the closest breed we can draw, or nothing
 export function guessBreed(text = '') {
   const words = String(text || '').toLowerCase().match(/[a-z]{3,}/g) || [], nick = words.find((w) => Object.hasOwn(NICKNAMES, w));
-  const best = Object.keys(BREEDS).map((b) => [b, words.filter((w) => !/^(dog|mix|miniature|toy|standard)$/.test(w) && b.toLowerCase().split(' ').includes(w)).length]).sort((a, b) => b[1] - a[1])[0];
+  const fits = (b) => { const hit = words.filter((w) => !/^(dog|mix|miniature|toy|standard)$/.test(w) && b.toLowerCase().split(' ').includes(w)); return hit.every(isPaint) || !wordsOf(b).every((w) => !isPaint(w) || words.includes(w)) ? 0 : hit.length; }; // "red" alone is no breed, and a plain pit is no Blue Brindle Pit
+  const best = Object.keys(BREEDS).map((b) => [b, fits(b)]).sort((a, b) => b[1] - a[1])[0];
   return best[1] > (nick ? 1 : 0) ? best[0] : nick && NICKNAMES[nick];
 }
 // "lab / pit mix" has two parents. Words like "miniature" alone never make a second one
@@ -39,10 +66,31 @@ export function guessParents(text = '') {
 export function lookOf(dog) {
   if (dog.look) return dog.look;
   const names = Object.keys(BREEDS), n = score(dog.id || ''), [breed, mix] = guessParents(dog.breed), { name, ...paint } = COLORS[n % 40]; // the first 40 are real dog colors
-  if (mix) return mutt(breed, mix);
-  return { ...BREEDS[breed || names[(n >>> 6) % names.length]], ...(!breed && paint) };
+  return colored(dog.breed, dog.color, mix ? mutt(breed, mix) : { ...BREEDS[breed || names[(n >>> 6) % names.length]], ...(!breed && paint) });
 }
-export const growOf = (dog) => (/pup|month|week/i.test(dog.age || '') ? 0.3 : 1);
+
+// ---------- how old a dog is ----------
+const YEAR = 365.25 * 864e5, WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
+const isDate = (age) => /\b(?:(\d{1,2})[/.-](?:\d{1,2}[/.-])?)?((?:19|20)\d\d)\b/.exec(age || '');
+// the age field is free text: "7", "7 yrs", "8 months", "1 year 3 months", "two", "puppy", "5/12/2019". Nothing when it can't be read
+export function yearsOld(dog, now = Date.now()) {
+  const born = isDate(dog.age), text = String(dog.age || '').toLowerCase().replace(/[a-z]+/g, (w) => (WORDS.includes(w) ? WORDS.indexOf(w) : w)).replace(/\s*(½|\b1\/2)/g, '.5');
+  if (born) return Math.max(0, (now - Date.UTC(born[2], Math.min(12, born[1] || 7) - 1, 1)) / YEAR);
+  const parts = [...text.matchAll(/(\d*\.?\d+)\s*-?\s*(y|m|w|d)/g)], plain = /\d*\.?\d+/.exec(text);
+  const then = parts.length ? parts.reduce((n, [, v, unit]) => n + v / { y: 1, m: 12, w: 52.18, d: 365.25 }[unit], 0) : plain ? Number(plain[0]) : /pup|baby/.test(text) ? 0.4 : /senior|old|elder/.test(text) ? 11 : /young/.test(text) ? 1.5 : /adult|grown/.test(text) ? 4 : null;
+  return then === null || then > 30 ? null : then + Math.max(0, now - (dog.aged || dog.createdAt || now)) / YEAR; // birthdays pass after the profile was written
+}
+// stage, age in words, and how to draw it: grow 0 to 1, old 0 to 1 (gray face). Big dogs turn old sooner than small ones
+export function lifeOf(dog, now) {
+  const years = yearsOld(dog, now), months = Math.floor(years * 12 + 0.01);
+  if (years === null) return { years, stage: '', label: '', grow: 1, old: 0, value: 1 };
+  const old = Math.min(1, Math.max(0, (years - 5.6 - (1 - lookOf(dog).size) * 5) / 5)), many = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'} old`;
+  const [stage, value] = months <= 12 ? ['Puppy', 1.3] : years < 2.5 ? ['Young dog', 1.15] : old >= 0.7 ? ['Senior', 0.8] : old > 0.2 ? ['Older dog', 0.9] : ['Adult', 1];
+  return { years, stage, value, old, label: months < 4 ? many(Math.round(years * 52.18), 'week') : months < 24 && months !== 12 ? many(months, 'month') : many(Math.floor(years + 0.001), 'year'),
+    grow: months <= 12 ? Math.max(0.02, Math.min(0.45, years * 0.45)) : Math.min(1, 0.75 + (years - 1) * 0.25) };
+}
+// what the age field shows: the age today, unless it holds a birthday or words
+export const ageText = (dog) => (/\d/.test(dog.age || '') && !isDate(dog.age) && lifeOf(dog).label.replace(' old', '')) || dog.age || '';
 
 // ---------- what a dog is worth ----------
 const ENERGY = { 1: 1.25, 2: 1.1, 3: 1, 4: 0.8, 5: 0.6 }; // wild dogs cost less
@@ -53,8 +101,8 @@ export function worth(db, id) {
   const friends = dog.friends.filter((f) => db.dogs[f]).length, visits = Object.values(db.days).filter((d) => d.seen?.[id] || d.dogs[id]).length;
   const notes = Object.entries(db.pairs).filter(([k]) => k.split('|').includes(id)).reduce((n, [, p]) => n + Math.min(5, p.good) - Math.min(5, p.bad), 0);
   const popularity = Math.max(0, Math.min(photos, 60) * 5 + Math.min(friends, 15) * 8 + Math.min(visits, 100) * 2 + Math.min(30, notes) * 3 - dog.avoid.length * 6);
-  const energy = energyOf(dog);
-  return { price: Math.max(25, Math.round(((50 + popularity) * ENERGY[energy]) / 5) * 5), popularity, photos, friends, visits, notes, energy };
+  const energy = energyOf(dog), life = lifeOf(dog); // puppies cost more, seniors less
+  return { price: Math.max(25, Math.round(((50 + popularity) * ENERGY[energy] * life.value) / 5) * 5), life, popularity, photos, friends, visits, notes, energy };
 }
 export const ownerOf = (db, id) => db.owners?.[id]?.who;
 export const ownedBy = (db, who) => Object.keys(db.owners || {}).filter((id) => db.dogs[id] && db.owners[id].who === who);

@@ -199,5 +199,7 @@ body.petmode { overflow: hidden; }
 
 /* on the day care pages, below the two-row menu */
 [data-form=dog] .preview { top: 100px; }
+#sprite { scroll-margin-top: 110px; }
 .row.dogcard { margin-top: 12px; }
 #litter { margin-bottom: 12px; }
+.breeds.pick { max-height: 330px; overflow-y: auto; padding: 4px; }

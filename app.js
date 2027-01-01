@@ -546,7 +546,9 @@ const actions = {
   join: async (b) => { await save((x) => L.joinYard(x, me, L.today(), b.dataset.yard), 'join yard'); render(); },
   leave: async () => { await save((x) => L.leaveYard(x, me, L.today()), 'leave yard'); render(); },
   arrive() {
-    const d = L.day(db, L.today()), out = dogs().filter((x) => !d.dogs[x.id]);
+    const d = L.day(db, L.today());
+    if (!d || d.ended) return toast(d ? 'The day has ended' : 'Start the day first, on the Day page', true);
+    const out = dogs().filter((x) => !d.dogs[x.id]);
     if (!out.length) return toast(dogs().length ? 'Every dog is already checked in' : 'Create a dog first', true);
     const top = L.regulars(db).filter((id) => !d.dogs[id]).slice(0, 12).map((id) => db.dogs[id]), rest = out.filter((x) => !top.includes(x));
     const pick = (x) => h`<button type="button" data-act="match" data-dog="${x.id}" data-name="${x.name.toLowerCase()}">${avatar(x)}<b>${x.name}</b><span class="muted">Energy ${L.energyOf(x)}</span></button>`;
@@ -738,7 +740,7 @@ const forms = {
   },
   async sheet(f) {
     const [change, message, after] = sheet.onOk(f);
-    if (await save(change, message)) { sheet.close(); render(); after?.(); }
+    if (await save(change, message)) { sheet.close(); if (location.hash !== '#yards') render(); after?.(); } // the 3D yards keep running and pick it up themselves
   },
 };
 

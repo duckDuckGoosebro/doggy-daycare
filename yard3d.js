@@ -8,7 +8,7 @@ const { sin, cos, PI, min, max, hypot, floor, round } = Math, YARDS = { small: '
 const clamp = (v, lo, hi) => max(lo, min(hi, v)), mix = (a, b, t) => a + (b - a) * t, rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
 export const yardScreen = () => h`<div class="yards"><canvas id="yards3d" role="img" aria-label="The dogs in the day care yards, playing"></canvas><div id="ytags"></div>
-  <div class="yhead"><a class="btn small" href="#day" aria-label="Back to the day">✕</a><b class="grow" id="yfeed"></b><b id="yclock"></b></div>
+  <div class="yhead"><a class="btn small" href="#day" aria-label="Back to the day">✕</a><b class="grow" id="yfeed"></b><b id="yclock"></b><button type="button" class="small primary" data-act="arrive">+ Add dog</button></div>
   <div class="ynav" role="group" aria-label="Choose a yard">${[['', 'All yards'], ...Object.entries(YARDS)].map(([y, label]) => h`<button type="button" data-view="${y}" aria-pressed="${!y}"><b>${label}</b><span></span></button>`)}</div></div>`;
 
 // ---------- the world: boxes, one flat color a side ----------

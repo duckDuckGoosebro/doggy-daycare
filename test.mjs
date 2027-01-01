@@ -65,6 +65,15 @@ L.acknowledge(db, 'Sam', tid);
 assert.ok(db.training[0].views.Sam.ack);
 L.comment(db, 'Sam', tid, 'got it');
 
+L.addNote(m, 'Jo', date, 'Brody', 'calmer after lunch');
+assert.equal(m.dogs.Brody.comments[0].text, 'calmer after lunch');
+L.endDay(m, 'Jo', date);
+assert.throws(() => L.checkIn(m, 'A', date, 'Brody', 'middle'), /day has ended/);
+const r = L.recap(m, date);
+assert.deepEqual([r.dogs.length, r.wentHome, r.yardMoves, r.notes.length], [4, 1, 0, 1]);
+L.reopenDay(m, 'Jo', date);
+L.checkIn(m, 'A', date, 'Brody', 'middle');
+
 const before = L.friendship(db, 'Tony', 'Rebecca');
 L.ratePair(db, 'A', date, 'Tony', 'Rebecca', false);
 assert.ok(L.friendship(db, 'Tony', 'Rebecca') < before);

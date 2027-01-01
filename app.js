@@ -97,7 +97,8 @@ const views = {
 
   day() {
     const date = L.today(), d = L.day(db, date);
-    if (!d) return h`<h1>Today</h1><p>The day has not been started yet.</p><button class="big" data-act="start">${icon.start}Start day</button>`;
+    if (!d) return h`<h1>Today</h1><p>The day has not been started yet.</p><button class="big" data-act="start">${icon.start}Start day</button>${pastDays()}`;
+    if (d.ended) return recapView(date);
     const mine = d.staff[me], out = dogs().filter((x) => !d.dogs[x.id]), tips = L.suggestions(db, date);
     return h`<h1>Today</h1><p class="muted">Started by ${d.startedBy}</p>
       <h2>What yard are you in?</h2>
@@ -121,8 +122,13 @@ const views = {
       })}
       ${out.length ? h`<p class="muted">${out.length} dog${out.length === 1 ? '' : 's'} not checked in.</p>` : ''}
       <button class="big" data-act="rate">How did two dogs get along?</button>
+      <button class="big" data-act="note">Add a note about a dog</button>
+      <a class="big" href="#recap">See today's recap</a>
+      <button class="big primary" data-act="end">End day</button>
       <h2>Live updates</h2>${eventList(db.events.filter((e) => L.today(new Date(e.at)) === date).slice(0, 40))}`;
   },
+
+  recap: (date) => recapView(date || L.today()),
 
   dogs() {
     return h`<h1>Dogs</h1><input type="search" id="find" placeholder="Search by name" aria-label="Search dogs by name">
@@ -184,6 +190,9 @@ const views = {
       ${d.avoid.length ? h`<h2>Keep apart</h2><p>${d.avoid.map((f) => dogTag(f, 'warn'))}</p>` : ''}
       <h2>Friendship meter</h2>${meters.length ? meters.map(([o, f]) => h`<div class="card"><div class="row between"><a href="#dog/${o.id}"><b>${o.name}</b></a><span>${f}%</span></div><meter min="0" max="100" low="40" high="60" optimum="100" value="${f}">${f}%</meter></div>`) : h`<p class="muted">No notes yet.</p>`}
       <button class="small" data-act="rate" data-dog="${id}">Add a got-along note</button>
+      <h2>Notes and comments</h2>
+      <form data-form="note" data-dog="${id}"><label for="note">Say something about ${d.name}</label><textarea id="note" name="text" rows="2" required></textarea><p><button class="primary">Add note</button></p></form>
+      ${(d.comments || []).map((c) => noteCard(c))}
       <h2>Tips and tricks</h2>
       <form class="card" data-form="tip" data-dog="${id}"><label for="tip">What works with ${d.name}?</label><textarea id="tip" name="text" rows="2"></textarea>
         <label for="tipfile">Photo or video (optional, 25 MB max)</label><input id="tipfile" type="file" name="file" accept="image/*,video/*"><p><button class="primary">Post tip</button></p></form>
@@ -207,6 +216,28 @@ const views = {
 };
 
 const status = (t, v) => !v ? 'Not opened' : [t.media?.type.startsWith('video') ? (v.done ? 'Watched the full video' : `Stopped at ${v.pct}% watched`) : 'Opened', v.ack ? 'acknowledged ' + when(v.ack) : 'not acknowledged'].join(' · ');
+
+const dayName = (date) => new Date(date + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+const pastDays = (skip) => {
+  const dates = Object.keys(db.days).filter((x) => x !== skip && x !== L.today()).sort().reverse().slice(0, 30);
+  return dates.length ? h`<h2>Past days</h2><p>${dates.map((x) => h`<a class="tag" href="#recap/${x}">${dayName(x)}</a>`)}</p>` : '';
+};
+const noteCard = (c, showDog) => h`<div class="card">${showDog ? h`${dogTag(c.dog)} ` : ''}<b>${person(c.by)}</b> <span class="muted">${when(c.at)}</span><div>${c.text}</div></div>`;
+function recapView(date) {
+  const d = L.day(db, date);
+  if (!d) return h`<h1>Recap</h1><p>No day recorded.</p>${pastDays()}`;
+  const r = L.recap(db, date), n = (count, word) => h`<div class="card grow center"><h1>${count}</h1><div class="muted">${word}</div></div>`;
+  return h`<h1>Recap · ${dayName(date)}</h1><p class="muted">Started by ${d.startedBy}${d.ended ? ` · ended by ${d.ended.by} ${when(d.ended.at)}` : ' · day still open'}</p>
+    <div class="row">${n(r.dogs.length, 'dogs came')}${n(r.moved, 'dogs moved')}${n(r.yardMoves, 'yard moves')}${n(r.wentHome, 'went home')}</div>
+    <p><b>Staff:</b> ${r.staff.length ? r.staff.map((s, i) => h`${i ? ', ' : ''}${person(s)}`) : 'none recorded'}</p>
+    <h2>Dogs</h2><p>${r.dogs.length ? r.dogs.map((id) => dogTag(id)) : h`<span class="muted">No dogs checked in.</span>`}</p>
+    <h2>Moves</h2>${r.moves.length ? r.moves.map((m) => h`<div class="card">${dogTag(m.dog)} ${L.YARDS[m.from]} → ${m.to === 'home' ? 'home' : L.YARDS[m.to]}${m.causes.length ? h`<div>Because of ${m.causes.map((id) => dogTag(id))}</div>` : ''}<div>"${m.why}"</div><div class="muted">${person(m.who)} · ${when(m.at)}</div></div>`) : h`<p class="muted">No moves.</p>`}
+    ${r.pairs.length ? h`<h2>Got along</h2>${r.pairs.map((p) => h`<div class="card ${p.good ? '' : 'warn'}">${name(p.ids[0])} and ${name(p.ids[1])} ${p.good ? 'got along' : 'did not get along'} <span class="muted">(${p.who})</span></div>`)}` : ''}
+    <h2>Notes about dogs</h2>${r.notes.length ? r.notes.map((c) => noteCard(c, true)) : h`<p class="muted">No notes yet.</p>`}
+    <button class="big" data-act="note" data-date="${date}">Add a note about a dog</button>
+    ${date === L.today() && d.ended ? h`<button class="big" data-act="reopen">Reopen the day</button>` : ''}
+    ${pastDays(date)}`;
+}
 
 const photoCard = (p) => h`<div class="card">${media(p.media)}<p>${p.caption}</p><p>${p.dogs.map((x) => dogTag(x))}</p><div class="muted">Uploaded by <b>${person(p.by)}</b> · ${when(p.at)}</div></div>`;
 
@@ -352,6 +383,15 @@ const actions = {
       (f) => [(x) => L.ratePair(x, me, L.today(), f.get('a'), f.get('b'), !!f.get('good')), 'friendship note']);
   },
   close: () => sheet.close(),
+  end() { const date = L.today(); ask('End the day?', h`<p>Everyone will see the recap. You can reopen the day if this was a mistake.</p>`, () => [(x) => L.endDay(x, me, date), 'end day']); },
+  reopen: async () => { await save((x) => L.reopenDay(x, me, L.today()), 'reopen day'); render(); },
+  note(b) {
+    if (!dogs().length) return toast('Create a dog first', true);
+    const date = b.dataset.date || L.today();
+    ask('Note about a dog', h`<label for="who">Dog</label><select id="who" name="dog">${options(dogs().map((d) => [d.id, d.name]), dogs()[0].id)}</select>
+      <label for="text">Note</label><textarea id="text" name="text" rows="3" required></textarea>`,
+      (f) => [(x) => L.addNote(x, me, date, f.get('dog'), f.get('text')), 'dog note']);
+  },
   async ack(b) { reportAll(); await save((x) => L.acknowledge(x, me, b.dataset.id), 'acknowledged training'); render(); },
   more() { shownPhotos += 30; render(); },
   logout() { sessionStorage.clear(); location.hash = ''; location.reload(); },
@@ -414,6 +454,9 @@ const forms = {
   async training(f) {
     const m = await prepare(f.get('file'));
     if (await save((x) => L.addTraining(x, me, { title: f.get('title'), text: f.get('text'), media: m }), 'training')) render();
+  },
+  async note(f, form) {
+    if (await save((x) => L.addNote(x, me, L.today(), form.dataset.dog, f.get('text')), 'dog note')) { form.reset(); render(); }
   },
   async comment(f, form) {
     if (await save((x) => L.comment(x, me, form.dataset.id, f.get('text')), 'comment')) { form.reset(); render(); }

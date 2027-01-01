@@ -41,6 +41,7 @@ export function joinYard(db, who, date, yard) {
   if (!d.open.includes(yard)) { d.open.push(yard); log(db, who, `opened the ${YARDS[yard]} yard`); }
   if (d.staff[who] === yard) return;
   d.staff[who] = yard;
+  (d.worked ||= {})[who] = true;
   log(db, who, `is now in the ${YARDS[yard]} yard`);
 }
 
@@ -56,6 +57,7 @@ export function checkIn(db, who, date, dogId, yard) {
   const no = blocked(db, date, dogId, yard);
   if (no) throw new Error(no);
   d.dogs[dogId] = yard;
+  (d.seen ||= {})[dogId] = true;
   credit(dog, who, `checked them into ${YARDS[yard]}`);
   log(db, who, `checked ${dog.name} into ${YARDS[yard]}`, [dogId]);
 }
@@ -67,19 +69,58 @@ export function moveDog(db, who, date, dogId, to, reason, causes = [], clash = f
   if (to !== 'home' && !d.open.includes(to)) throw new Error(`The ${YARDS[to]} yard is not open yet`);
   const no = to !== 'home' && blocked(db, date, dogId, to);
   if (no) throw new Error(no);
+  (d.seen ||= {})[dogId] = true;
   if (to === 'home') delete d.dogs[dogId];
   else d.dogs[dogId] = to;
   const others = causes.filter((id) => id !== dogId && db.dogs[id]);
   const move = `from ${YARDS[from]} to ${to === 'home' ? 'home' : YARDS[to]}`;
   const why = `${others.length ? ` because of ${others.map((id) => db.dogs[id].name).join(', ')}` : ''}: "${reason.trim()}"`;
   credit(dog, who, `moved them ${move}${why}`);
+  (d.moves ||= []).push({ dog: dogId, from, to, who, why: reason.trim(), causes: others, at: Date.now() });
   for (const id of others) credit(db.dogs[id], who, `noted they caused ${dog.name}'s move ${move}: "${reason.trim()}"`);
   log(db, who, `moved ${dog.name} ${move}${why}`, [dogId, ...others]);
   if (clash) for (const id of others) ratePair(db, who, date, dogId, id, false);
 }
 
+export function endDay(db, who, date) {
+  const d = db.days[date];
+  if (!d) throw new Error('Start the day first');
+  if (d.ended) return;
+  d.ended = { by: who, at: Date.now() };
+  log(db, who, 'ended the day');
+}
+
+export function reopenDay(db, who, date) {
+  if (!db.days[date]?.ended) return;
+  delete db.days[date].ended;
+  log(db, who, 'reopened the day');
+}
+
+export function addNote(db, who, date, dogId, text) {
+  if (!text.trim()) throw new Error('Write a note first');
+  const dog = db.dogs[dogId];
+  (dog.comments ||= []).unshift({ id: uid(), by: who, at: Date.now(), date, text: text.trim() });
+  credit(dog, who, 'added a note');
+  log(db, who, `added a note about ${dog.name}: "${text.trim()}"`, [dogId]);
+}
+
+export function recap(db, date) {
+  const d = db.days[date] || {}, moves = d.moves || [], yardMoves = moves.filter((m) => m.to !== 'home');
+  return {
+    dogs: Object.keys({ ...d.seen, ...d.dogs }).filter((id) => db.dogs[id]),
+    staff: Object.keys({ ...d.worked, ...d.staff }),
+    moves,
+    moved: new Set(yardMoves.map((m) => m.dog)).size,
+    yardMoves: yardMoves.length,
+    wentHome: moves.length - yardMoves.length,
+    notes: Object.values(db.dogs).flatMap((dog) => (dog.comments || []).filter((c) => c.date === date).map((c) => ({ ...c, dog: dog.id }))).sort((a, b) => a.at - b.at),
+    pairs: Object.entries(db.pairs).flatMap(([k, p]) => p.history.filter((x) => x.date === date).map((x) => ({ ...x, ids: k.split('|') }))),
+  };
+}
+
 const need = (db, date) => {
   if (!db.days[date]) throw new Error('Start the day first');
+  if (db.days[date].ended) throw new Error('The day has ended. Reopen it to make changes');
   return db.days[date];
 };
 

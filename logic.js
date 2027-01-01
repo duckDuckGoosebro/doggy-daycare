@@ -95,16 +95,16 @@ const exit = (d, dog) => (d.stays || []).forEach((s) => { if (s.dog === dog && !
 export const inTimeout = (d, dogId) => (d?.timeouts || []).find((t) => t.dog === dogId && !t.out);
 const release = (t, who) => { t.out = Date.now(); t.outBy = who; };
 
-export function timeoutStart(db, who, date, dogId, why, causes = []) {
+export function timeoutStart(db, who, date, dogId, why, causes = [], mins = 0) {
   const d = need(db, date), dog = db.dogs[dogId];
   if (!why?.trim()) throw new Error('Say why they are going in time out');
   if (!d.dogs[dogId]) throw new Error(`${dog.name} is not checked in`);
   if (inTimeout(d, dogId)) return;
   const others = causes.filter((id) => id !== dogId && db.dogs[id]);
-  (d.timeouts ||= []).push({ id: uid(), dog: dogId, yard: d.dogs[dogId], by: who, why: why.trim(), causes: others, at: Date.now() });
+  (d.timeouts ||= []).push({ id: uid(), dog: dogId, yard: d.dogs[dogId], by: who, why: why.trim(), causes: others, at: Date.now(), mins });
   const text = `${others.length ? ` because of ${others.map((id) => db.dogs[id].name).join(', ')}` : ''}: "${why.trim()}"`;
   credit(dog, who, `put them in time out${text}`);
-  log(db, who, `put ${dog.name} in time out${text}`, [dogId, ...others]);
+  log(db, who, `put ${dog.name} in time out${mins ? ` for ${duration(mins * 60000)}` : ''}${text}`, [dogId, ...others]);
 }
 
 export function timeoutEnd(db, who, date, dogId) {
@@ -116,6 +116,13 @@ export function timeoutEnd(db, who, date, dogId) {
 }
 
 export const duration = (ms) => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+
+// time left on a set length; the dog stays in until someone lets them out
+export const timeLeft = (t, now = Date.now()) => {
+  if (!t.mins) return `in ${duration(now - t.at)}`;
+  const left = t.at + t.mins * 60000 - now;
+  return left > 0 ? `${duration(Math.ceil(left / 60000) * 60000)} left` : "time's up";
+};
 
 export const timeouts = (db) => Object.entries(db.days).flatMap(([date, d]) => (d.timeouts || []).map((t) => ({ ...t, date }))).sort((a, b) => b.at - a.at);
 

@@ -258,10 +258,10 @@ function recapView(date) {
 
 const out1 = (d, id) => {
   const t = L.inTimeout(d, id);
-  return t ? h`<button class="small primary" data-act="letout" data-dog="${id}">Let out · in <span data-since="${t.at}">${L.duration(Date.now() - t.at)}</span></button>` : h`<button class="small" data-act="timeout" data-dog="${id}">Time out</button>`;
+  return t ? h`<button class="small primary" data-act="letout" data-dog="${id}">Let out · <span data-since="${t.at}" data-mins="${t.mins || 0}">${L.timeLeft(t)}</span></button>` : h`<button class="small" data-act="timeout" data-dog="${id}">Time out</button>`;
 };
 const timeoutCard = (t, showDog) => h`<div class="card">${showDog ? h`${dogTag(t.dog)} ` : ''}<b>${t.date ? dayName(t.date) + ' · ' : ''}${clock(t.at)}${t.out ? ` to ${clock(t.out)} (${L.duration(t.out - t.at)})` : ' · still in'}</b>
-  <div>"${t.why}"${t.causes.length ? h` because of ${t.causes.map((id) => dogTag(id))}` : ''}</div><div class="muted">Put in by ${person(t.by)}${t.outBy ? h` · let out by ${person(t.outBy)}` : ''}</div></div>`;
+  <div>${t.mins ? h`<span class="tag">set for ${L.duration(t.mins * 60000)}</span> ` : ''}"${t.why}"${t.causes.length ? h` because of ${t.causes.map((id) => dogTag(id))}` : ''}</div><div class="muted">Put in by ${person(t.by)}${t.outBy ? h` · let out by ${person(t.outBy)}` : ''}</div></div>`;
 const tallyBy = (list, key) => Object.entries(list.reduce((n, x) => ((n[x[key]] = (n[x[key]] || 0) + 1), n), {})).sort((a, b) => b[1] - a[1]);
 
 function dogHistory(id) {
@@ -440,9 +440,9 @@ const actions = {
   timeout(b) {
     const id = b.dataset.dog, date = L.today(), d = L.day(db, date);
     const others = dogs().filter((x) => x.id !== id && d.dogs[x.id] === d.dogs[id]);
-    ask(`Time out for ${name(id)}`, h`<label for="why">Why? (required)</label><textarea id="why" name="why" rows="3" required></textarea>
+    ask(`Time out for ${name(id)}`, h`<label for="mins">How long?</label><select id="mins" name="mins">${options([['5', '5 minutes'], ['10', '10 minutes'], ['15', '15 minutes'], ['20', '20 minutes'], ['30', '30 minutes'], ['45', '45 minutes'], ['60', '1 hour'], ['0', 'Until I let them out']], '10')}</select><label for="why">Why? (required)</label><textarea id="why" name="why" rows="3" required></textarea>
       ${others.length ? h`<label>Because of another dog? (optional)</label><div class="picks">${others.map((x) => h`<label class="check"><input type="checkbox" name="cause" value="${x.id}">${x.name}</label>`)}</div>` : ''}`,
-      (f) => [(x) => L.timeoutStart(x, me, date, id, f.get('why'), f.getAll('cause')), 'time out']);
+      (f) => [(x) => L.timeoutStart(x, me, date, id, f.get('why'), f.getAll('cause'), Number(f.get('mins'))), 'time out']);
   },
   async letout(b) { await save((x) => L.timeoutEnd(x, me, L.today(), b.dataset.dog), 'end time out'); render(); },
   end() { const date = L.today(); ask('End the day?', h`<p>Everyone will see the recap. You can reopen the day if this was a mistake.</p>`, () => [(x) => L.endDay(x, me, date), 'end day']); },
@@ -576,7 +576,7 @@ for (const type of ['play', 'pause', 'ended', 'timeupdate']) {
 document.addEventListener('visibilitychange', () => document.hidden && reportAll()); // clicked off
 addEventListener('hashchange', () => { reportAll(); sheet.close(); scrollTo(0, 0); render(); });
 document.addEventListener('visibilitychange', sync);
-setInterval(() => app.querySelectorAll('[data-since]').forEach((e) => (e.textContent = L.duration(Date.now() - e.dataset.since))), 15000);
+setInterval(() => app.querySelectorAll('[data-since]').forEach((e) => (e.textContent = L.timeLeft({ at: Number(e.dataset.since), mins: Number(e.dataset.mins) }))), 15000);
 addEventListener('online', sync);
 
 (async () => {

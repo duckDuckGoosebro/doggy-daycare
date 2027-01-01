@@ -90,6 +90,9 @@ assert.deepEqual(L.learned(g).yards.H1.middle, { good: 0, rough: 1 });
 assert.ok(L.friendship(g, 'A1', 'B1') > 50);
 assert.ok(L.fit(g, '2020-05-02', 'A1', 'middle').score > L.fit(g, '2020-05-02', 'H1', 'middle').score);
 assert.equal(L.duration(65 * 60000), '1 h 5 min');
+assert.equal(L.timeLeft({ at: 0, mins: 10 }, 4 * 60000), '6 min left');
+assert.equal(L.timeLeft({ at: 0, mins: 10 }, 11 * 60000), "time's up");
+assert.equal(L.timeLeft({ at: 0 }, 3 * 60000), 'in 3 min');
 
 const e = L.empty();
 L.saveDog(e, 'A', dog('Zed', { energy: 2 }));

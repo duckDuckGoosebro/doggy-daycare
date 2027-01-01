@@ -54,4 +54,15 @@ globalThis.fetch = async (url, opts) => {
 await githubStore({ repo: 'a/b', token: 't' }).update((d) => L.saveDog(d, 'Me', dog('Zoë')), 'x');
 assert.ok(JSON.parse(file).days[date] && JSON.parse(file).dogs['Zoë']);
 
+// what one phone saves, another already-open phone picks up on its next poll
+globalThis.fetch = async (url, opts) => {
+  if (opts.method === 'PUT') { file = Buffer.from(JSON.parse(opts.body).content, 'base64').toString(); version++; return json(200, { content: { sha: String(version) } }); }
+  if (opts.headers['If-None-Match'] === `"${version}"`) return new Response(null, { status: 304 });
+  return new Response(JSON.stringify({ sha: String(version), content: Buffer.from(file).toString('base64') }), { headers: { etag: `"${version}"` } });
+};
+const phoneA = githubStore({ repo: 'a/b', token: 't' }), phoneB = githubStore({ repo: 'a/b', token: 't' });
+await phoneB.load(); await phoneB.load();
+await phoneA.update((d) => L.saveProfile(d, 'Sam', { bio: 'synced' }), 'x');
+assert.equal((await phoneB.load()).people.Sam.bio, 'synced');
+
 console.log('all checks passed');

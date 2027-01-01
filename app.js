@@ -3,7 +3,7 @@ import { githubStore, demoStore, lock, unlock, userId, gh } from './store.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app'), bar = $('#bar'), sheet = $('#sheet');
-let users = null, store = null, me = null, db = L.empty(), timer = null, busy = false;
+let users = null, store = null, me = null, db = L.empty(), timer = null, busy = false, saves = 0, shown = '';
 
 // Every ${} is HTML-escaped unless it came from h`` itself.
 class Safe { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -25,7 +25,7 @@ function toast(msg, bad) {
 }
 
 async function save(change, message, ok = 'Saved') {
-  busy = true; toast('Saving…');
+  busy = true; saves++; toast('Saving…');
   try { db = await store.update(change, `${me}: ${message}`); toast(ok); return true; }
   catch (e) { toast(e.message, true); return false; }
   finally { busy = false; }
@@ -229,20 +229,20 @@ function render() {
   bar.hidden = key === 'home';
   bar.innerHTML = h`<nav>${[['', 'Menu'], ['day', 'Day'], ['dogs', 'Dogs'], ['photos', 'Photos'], ['updates', 'Updates']].map(([k, label]) => h`<a href="#${k}" class="${k === key ? 'on' : ''}">${label}</a>`)}</nav>`;
   app.innerHTML = views[key](id);
+  shown = JSON.stringify(db); app.dataset.date = L.today();
   loadMedia();
 }
 
 async function sync() {
   if (!me || busy || document.hidden) return;
   try {
-    const next = await store.load();
-    const changed = JSON.stringify(next) !== JSON.stringify(db);
+    const before = saves, next = await store.load();
+    if (busy || saves !== before) return; // a save happened meanwhile; this copy may be older
     db = next;
     // never redraw over something being typed or picked
     const dirty = sheet.open || [...app.querySelectorAll('input,textarea,select')].some((e) => e.type === 'checkbox' ? e.checked !== e.defaultChecked : e.tagName === 'SELECT' ? ![...e.options].some((o) => o.selected && o.defaultSelected) && e.selectedIndex > 0 : e.value !== e.defaultValue);
     const playing = [...app.querySelectorAll('video')].some((v) => !v.paused);
-    const date = L.today();
-    if (!dirty && !playing && (changed || app.dataset.date !== date)) { app.dataset.date = date; render(); }
+    if (!dirty && !playing && (JSON.stringify(db) !== shown || app.dataset.date !== L.today())) render();
   } catch (e) { toast(e.message, true); }
 }
 
@@ -250,7 +250,6 @@ async function enter(who, s) {
   me = who; store = s;
   db = await store.load();
   clearInterval(timer); timer = setInterval(sync, 15000);
-  app.dataset.date = L.today();
   render();
 }
 
@@ -393,6 +392,7 @@ document.addEventListener('input', (e) => {
 });
 addEventListener('hashchange', () => { sheet.close(); scrollTo(0, 0); render(); });
 document.addEventListener('visibilitychange', sync);
+addEventListener('online', sync);
 
 (async () => {
   try {

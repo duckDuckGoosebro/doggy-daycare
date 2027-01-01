@@ -35,6 +35,12 @@ Removing their line alone is not enough: anyone who has logged in could have kep
 
 ## Virtual dog
 - Profile > Virtual dog. Rules, breeds and prices are in `pet.js`, the drawing in `dog-art.js`, the games in `pet-games.js` (the puzzle and its level maker in `pet-puzzle.js`).
+- Art: the dogs are cut from Austin's own sheets (`dog-sprites.png`) and recolored, reshaped and animated in `dog-art.js`. Items and icons are drawn in `pet-sprites.js`, both on top of `pixel.js`. Places are `room-*.png`, the font is `pixel.woff`.
+- Sounds are made in `sound.js`. The note button turns them off and on, per device.
+- Dog market (`market.js`): every day care dog can have one owner. Photos, friends, visits and good notes raise the price, high energy lowers it.
+  The day care buys back at 90%, one day after purchase at the earliest. People can set a price or trade dogs and points.
+- A dog's game sprite (`look`) is set on its profile. Without one it is made from the breed text, also for two breeds ("lab / pit mix").
+- Mutts: `MUTTS` in `pet.js` lists the named ones (pit mixes, doodles and more). Any two breeds can be mixed (`mutt`), with a litter of 6 to pick from.
 - Points to spend = work points + what the dog earns - what was spent. Spending never changes the leaderboard.
 - Care is saved in batches (about once a minute, or on leaving the page), because every save is a commit and GitHub limits
   how many one token can make per hour.

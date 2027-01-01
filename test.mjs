@@ -3,8 +3,30 @@ import { makeLevel, LEVELS } from './pet-puzzle.js';
 import assert from 'node:assert/strict';
 import * as L from './logic.js';
 import * as P from './pet.js';
-import { drawDog } from './dog-art.js';
+import * as M from './market.js';
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import { drawDog, renderDog, setAtlas, tidy, ANIMS } from './dog-art.js';
 import { lock, unlock, userId, githubStore } from './store.js';
+
+// the sprite sheet as pixels: 8-bit palette PNG, the way export saved it
+function readPng(file) {
+  const b = fs.readFileSync(new URL(file, import.meta.url)), idat = [];
+  let pal, width, height;
+  for (let o = 8; o < b.length;) { const n = b.readUInt32BE(o), type = b.toString('latin1', o + 4, o + 8), c = b.subarray(o + 8, o + 8 + n); if (type === 'IHDR') { width = c.readUInt32BE(0); height = c.readUInt32BE(4); } if (type === 'PLTE') pal = c; if (type === 'IDAT') idat.push(c); o += 12 + n; }
+  const raw = zlib.inflateSync(Buffer.concat(idat)), data = new Uint8Array(width * height * 4);
+  let up = new Uint8Array(width);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (width + 1)], row = raw.subarray(y * (width + 1) + 1, (y + 1) * (width + 1));
+    for (let x = 0; x < width; x++) {
+      const a = x ? row[x - 1] : 0, u = up[x], c = x ? up[x - 1] : 0, pa = Math.abs(u - c), pb = Math.abs(a - c), pc = Math.abs(a + u - 2 * c);
+      row[x] += [0, a, u, (a + u) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? u : c][filter];
+      data.set([...pal.subarray(row[x] * 3, row[x] * 3 + 3), 255], (y * width + x) * 4);
+    }
+    up = row;
+  }
+  return { data, width };
+}
 
 const db = L.empty(), date = '2027-01-01';
 const dog = (id, extra) => ({ id, name: id, size: 'medium', energy: 3, friends: [], avoid: [], ...extra });
@@ -168,6 +190,14 @@ const work = L.points(v, 'Jo');
 assert.equal(P.wallet(v, 'Jo'), work);
 assert.ok(Object.keys(P.BREEDS).length >= 51);
 for (const [name, breed] of Object.entries(P.BREEDS)) for (const grow of [0, 1]) assert.doesNotMatch(String(drawDog(breed, { grow })), /NaN|undefined/, name);
+setAtlas(readPng('dog-sprites.png'));
+const [part, parts] = (process.argv[2] || '0/1').split('/').map(Number); // `node test.mjs 0/4` draws a quarter of the breeds, so four runs can share the work
+for (const [name, look] of Object.entries(P.BREEDS).filter((_, i) => i % parts === part)) for (const grow of [0, 1]) for (const [anim, [frames]] of Object.entries(ANIMS)) {
+  tidy.lost = 0;
+  const { data } = renderDog(look, { grow }, anim, frames >> 1);
+  assert.ok(data.some(Boolean), `${name} ${anim} is drawn`);
+  assert.ok(tidy.lost < 40, `${name} ${anim}: a part came loose`);
+}
 assert.throws(() => P.ops.use(v, 'Jo', 'water', t0), /Adopt/);
 assert.throws(() => P.ops.adopt(v, 'Jo', { name: 'Rex', breed: 'constructor' }, t0), /Pick a breed/);
 P.ops.adopt(v, 'Jo', { name: ' Rex ', breed: 'Beagle' }, t0);
@@ -216,6 +246,51 @@ assert.throws(bad({ c1: 'red;x' }), /color/);
 assert.throws(bad({ ears: 'toString' }), /ears/);
 bad({ size: 99 })();
 assert.equal(rex.look.size, P.RANGES.size[2]);
+
+// ---------- mutts ----------
+for (const [a, b] of [['Pit Bull', 'Poodle'], ['Corgi', 'Great Dane'], ['Pug', 'Siberian Husky']]) {
+  const pups = Array.from({ length: P.LITTER }, (_, i) => P.checkLook(P.mutt(a, b, i)));
+  assert.equal(new Set(pups.map((x) => JSON.stringify(x))).size, P.LITTER, `${a} x ${b}: every pup differs`);
+}
+for (const look of Object.values(P.BREEDS)) assert.deepEqual(P.checkLook(look), look);
+P.ops.customize(v, 'Jo', { name: 'Rex', breed: 'Pug', mix: 'Beagle', look: P.mutt('Pug', 'Beagle', 2) }, t0);
+assert.equal(rex.breed, 'Pug x Beagle');
+assert.throws(() => P.bred('Pug', 'Cat'), /breed/);
+assert.throws(() => P.bred('Pug', 'Beagle', 9), /breed/);
+for (const [text, pair] of Object.entries({ 'Lab / pit mix': ['Labrador Retriever', 'Pit Bull'], 'pitbull x husky': ['Pit Bull', 'Siberian Husky'], 'Golden Retriever mix': ['Golden Retriever', ''], 'Miniature Poodle mix': ['Poodle', ''], 'Goldendoodle': ['Goldendoodle', ''], 'Beagle': ['Beagle', ''], 'mutt': [undefined, ''] })) assert.deepEqual(M.guessParents(text), pair, text);
+
+// ---------- dog market ----------
+{
+const m = L.empty(), t1 = t0 + M.KEEP_FOR, buy = (who, id, now = t0) => M.buyDog(m, who, id, m.owners?.[id]?.ask || M.worth(m, id).price, now);
+for (const [id, energy] of [['Calm', 1], ['Wild', 5], ['Star', 3]]) L.saveDog(m, 'A', dog(id, { energy }));
+for (const who of ['A', 'B']) for (let i = 1; i <= 20; i++) L.dailyLogin(m, who, `2027-01-${String(i).padStart(2, '0')}`);
+assert.ok(M.worth(m, 'Calm').price > M.worth(m, 'Star').price && M.worth(m, 'Star').price > M.worth(m, 'Wild').price); // wild dogs cost less
+const before = M.worth(m, 'Star').price, start = P.wallet(m, 'A'), total = () => P.wallet(m, 'A') + P.wallet(m, 'B');
+assert.throws(() => M.buyDog(m, 'A', 'Star', before - 5, t0), /now costs/);
+assert.throws(() => M.buyDog(m, 'Nobody', 'Star', before, t0), /more points/);
+buy('A', 'Star');
+assert.deepEqual([M.ownerOf(m, 'Star'), P.wallet(m, 'A')], ['A', start - before]);
+assert.throws(() => buy('B', 'Star'), /not for sale/); // one owner only
+assert.throws(() => M.sellDog(m, 'A', 'Star', M.sellPrice(m, 'Star'), t0), /for a day/);
+for (let i = 0; i < 4; i++) m.photos.push({ id: `p${i}`, by: 'A', at: t0 + i * 864e5, dogs: ['Star'] });
+assert.ok(M.worth(m, 'Star').price > before); // photos make a dog worth more
+for (const n of [-5, 1.5, NaN, 1e9]) assert.throws(() => M.askFor(m, 'A', 'Star', n), /whole number/);
+assert.throws(() => M.askFor(m, 'B', 'Star', 5), /not yours/);
+M.askFor(m, 'A', 'Star', 60);
+const sum = total(); buy('B', 'Star');
+assert.deepEqual([M.ownerOf(m, 'Star'), total(), m.owners.Star.ask], ['B', sum, undefined]);
+buy('A', 'Wild');
+assert.throws(() => M.offerTrade(m, 'A', { want: 'Star', points: -9 }, t0), /whole number/);
+assert.throws(() => M.offerTrade(m, 'A', { want: 'Star', give: 'Calm' }, t0), /not yours/);
+M.offerTrade(m, 'A', { want: 'Star', give: 'Wild', points: 10 }, t0);
+const offer = M.offersFor(m, 'B')[0], sum2 = total();
+assert.throws(() => M.answerTrade(m, 'A', offer.id, true, t0), /Only the owner/);
+M.answerTrade(m, 'B', offer.id, true, t0);
+assert.deepEqual([M.ownerOf(m, 'Star'), M.ownerOf(m, 'Wild'), total(), m.trades.length], ['A', 'B', sum2, 0]);
+M.sellDog(m, 'A', 'Star', M.sellPrice(m, 'Star'), t1);
+assert.equal(M.ownerOf(m, 'Star'), undefined);
+for (const text of ['', '???', 'pitbull mix', 'GOLDEN retriever', 'constructor']) P.checkLook(M.lookOf({ ...m.dogs.Star, breed: text }));
+}
 
 const s = L.empty();
 L.startDay(s, 'A', date);

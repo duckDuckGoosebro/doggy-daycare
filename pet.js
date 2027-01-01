@@ -92,6 +92,55 @@ export const BREEDS = Object.fromEntries([
 ].map(([name, size, leg, len, hgt, snout, ears, tail, coat, pattern, c1, c2, c3, extra = 'none']) =>
   [name, { size, leg, len, h: hgt, snout, ears, tail, coat, pattern, c1, c2, c3, eye: name === 'Siberian Husky' ? '#5fb4e8' : '#7a4a22', extra }]));
 
+// ---------- mutts ----------
+// The litter of two breeds: how much of the second parent, whose ears, tail, fur and extras (0 first, 1 second), whose markings, whose main color (2: in between)
+const PUPS = [[0.5, 1, 0, 1, 0, 0, 2], [0.5, 0, 1, 0, 1, 1, 2], [0.3, 0, 1, 0, 1, 1, 0], [0.7, 1, 0, 1, 0, 0, 1], [0.4, 0, 0, 1, 1, 0, 0], [0.6, 1, 1, 0, 0, 1, 1]];
+export const LITTER = PUPS.length;
+const middle = (a, b) => {
+  const [r, g, l] = [1, 3, 5].map((i) => (parseInt(a.slice(i, i + 2), 16) + parseInt(b.slice(i, i + 2), 16)) / 2);
+  return `#${[r, Math.min(g, (r + l) / 2), l].map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`; // blue and tan would turn green
+};
+export function mutt(a, b, pup = 0) {
+  const both = [BREEDS[a], BREEDS[b]], [part, ears, tail, coat, extra, marks, main] = PUPS[pup], from = both[marks], c1 = both[main]?.c1 || middle(both[0].c1, both[1].c1);
+  const size = (k) => Math.round((both[0][k] * (1 - part) + both[1][k] * part) * (k === 'size' ? 50 : 1)) / (k === 'size' ? 50 : 1);
+  return { ...Object.fromEntries(Object.keys(RANGES).map((k) => [k, size(k)])), ears: both[ears].ears, tail: both[tail].tail, extra: both[extra].extra, eye: both[ears].eye,
+    coat: both.some((p) => p.coat === 'curly') ? 'curly' : both[coat].coat, // curls always win, like in real doodles
+    pattern: from.pattern, c1, c2: from.c2 === from.c1 ? c1 : from.c2, c3: from.c3 === from.c1 ? c1 : from.c3 };
+}
+// famous mutts, picked like any breed: name, parents, which pup of the litter, and its own colors or parts
+const PIT = 'Pit Bull', POO = 'Poodle', paint = (pattern, c1, c2 = c1, c3 = c1) => ({ pattern, c1, c2, c3 }), teddy = { extra: 'none', tail: 'plume' };
+const MUTTS = [
+  // pit bull mixes
+  ['Pitsky', PIT, 'Siberian Husky', 1], ['Labrabull', PIT, 'Labrador Retriever', 1, paint('tuxedo', K, W, K)], ['Golden Pit', PIT, 'Golden Retriever', 3], ['Shepherd Pit', PIT, 'German Shepherd', 1, paint('mask', T, K)],
+  ['Pitweiler', PIT, 'Rottweiler', 1, paint('points', K, T, T)], ['Boxer Pit', PIT, 'Boxer', 4, paint('brindle', '#b5793f', '#4a3026')], ['Bullypit', PIT, 'Bulldog', 4, paint('patches', W, T, W)], ['Frenchie Pit', PIT, 'French Bulldog', 5, paint('brindle', '#8a93a0', '#4d5563')],
+  ['Pit Corgi', PIT, 'Corgi', 1, paint('belly', G, W, W)], ['Beagle Pit', PIT, 'Beagle', 1, paint('saddle', T, K, W)], ['Pug Pit', PIT, 'Pug', 1, paint('mask', F, K)], ['Dalmatian Pit', PIT, 'Dalmatian', 2, paint('spots', W, K, W)],
+  ['Dane Pit', PIT, 'Great Dane', 3, paint('merle', '#a9aeb6', K, W)], ['Dobie Pit', PIT, 'Doberman', 1, paint('points', B, T, T)], ['Mastiff Pit', PIT, 'Cane Corso', 1, paint('brindle', '#5f4435', '#2e2424')], ['Aussie Pit', PIT, 'Australian Shepherd', 1, paint('merle', '#d9a27a', '#8a4526', W)],
+  ['Collie Pit', PIT, 'Border Collie', 4, paint('belly', K, W, W)], ['Heeler Pit', PIT, 'Australian Cattle Dog', 2, paint('merle', U, K, T)], ['Akita Pit', PIT, 'Akita', 1], ['Chow Pit', PIT, 'Chow Chow', 3, paint('solid', R)],
+  ['Shar-Pit', PIT, 'Shar-Pei', 4, paint('solid', F)], ['Ridgeback Pit', PIT, 'Rhodesian Ridgeback', 3], ['Chipit', PIT, 'Chihuahua', 1, paint('tuxedo', F, W, F)], ['Dachspit', PIT, 'Dachshund', 1], ['Bassett Pit', PIT, 'Basset Hound', 1], ['Pitbullmastiff', PIT, 'Bullmastiff', 3],
+  ['Jack Pit', PIT, 'Jack Russell Terrier', 5, paint('patches', W, K, W)], ['Weimar Pit', PIT, 'Weimaraner', 1, paint('solid', '#9c9391')], ['Saint Pit', PIT, 'Saint Bernard', 1, paint('patches', W, R, W)], ['Catahoula Pit', PIT, 'Australian Cattle Dog', 0, paint('merle', '#93a3b8', '#3b3f49', T)],
+  ['Blue Brindle Pit', PIT, 'Cane Corso', 2, paint('brindle', '#8a93a0', '#4d5563')], ['Red Nose Mix', PIT, 'Vizsla', 2, paint('tuxedo', '#b8642f', W, '#b8642f')], ['Merle Pit', PIT, 'Australian Shepherd', 2, paint('merle', '#93a3b8', '#3b3f49', W)], ['Husky Pit', PIT, 'Siberian Husky', 5], ['Greypit', PIT, 'Greyhound', 1, paint('brindle', F, B)], ['Malinois Pit', PIT, 'Belgian Malinois', 1],
+  ['Pocket Pit', PIT, 'Boston Terrier', 2, paint('tuxedo', K, W, K)], ['Newfie Pit', PIT, 'Newfoundland', 1, paint('tuxedo', K, W, K)], ['Pyrenees Pit', PIT, 'Great Pyrenees', 1, paint('patches', W, C, W)], ['Pointer Pit', PIT, 'German Shorthaired Pointer', 1], ['Springer Pit', PIT, 'English Springer Spaniel', 1, paint('tuxedo', B, W, B)], ['Shiba Pit', PIT, 'Shiba Inu', 3],
+  // doodles
+  ['Goldendoodle', 'Golden Retriever', POO, 2, { ...paint('solid', '#e9a66e'), ...teddy }], ['Bernedoodle', 'Bernese Mountain Dog', POO, 4, teddy], ['Sheepadoodle', 'Shetland Sheepdog', POO, 4, { ...paint('patches', W, K, W), size: 1 }], ['Aussiedoodle', 'Australian Shepherd', POO, 4, { extra: 'none' }],
+  ['Cavapoo', 'Cavalier King Charles', POO, 2, { ...paint('belly', R, W, W), ...teddy }], ['Cockapoo', 'Cocker Spaniel', POO, 2, { ...paint('solid', '#c98b4e'), ...teddy }], ['Maltipoo', 'Maltese', POO, 2, { ...paint('solid', '#f6e3bd'), ...teddy }], ['Yorkipoo', 'Yorkshire Terrier', POO, 4],
+  ['Schnoodle', 'Miniature Schnauzer', POO, 4, { extra: 'both' }], ['Shihpoo', 'Shih Tzu', POO, 4, { extra: 'beard' }], ['Huskydoodle', 'Siberian Husky', POO, 4, { extra: 'none' }], ['Corgipoo', 'Corgi', POO, 4, { extra: 'none' }], ['Pitdoodle', PIT, POO, 4, { extra: 'none' }], ['Red Nose Pitdoodle', PIT, POO, 4, { ...paint('tuxedo', R, W, R), extra: 'none' }], ['Brindle Pitdoodle', PIT, POO, 4, { ...paint('brindle', '#b5793f', '#4a3026'), extra: 'none' }], ['Boxerdoodle', 'Boxer', POO, 4], ['Shepadoodle', 'German Shepherd', POO, 4, { extra: 'none' }],
+  ['Bordoodle', 'Border Collie', POO, 4, { extra: 'none' }], ['Rottle', 'Rottweiler', POO, 4], ['Doberdoodle', 'Doberman', POO, 4, paint('points', B, T, T)], ['Great Danoodle', 'Great Dane', POO, 2, paint('spots', W, K, W)], ['Irish Doodle', 'Irish Setter', POO, 2, { ...paint('solid', '#a84a22'), ...teddy }],
+  ['Newfypoo', 'Newfoundland', POO, 2, { ...paint('solid', K), ...teddy }], ['Saint Berdoodle', 'Saint Bernard', POO, 4, { extra: 'none' }], ['Pyredoodle', 'Great Pyrenees', POO, 2, { ...paint('solid', W), ...teddy }], ['Springerdoodle', 'English Springer Spaniel', POO, 4, paint('patches', W, B, W)], ['Dalmadoodle', 'Dalmatian', POO, 4],
+  ['Weimardoodle', 'Weimaraner', POO, 2, { ...paint('solid', '#9c9391'), ...teddy }], ['Vizsladoodle', 'Vizsla', POO, 2, { ...paint('solid', R), ...teddy }], ['Whoodle', 'Irish Wolfhound', POO, 2, { ...paint('solid', '#dbb37d'), extra: 'beard', size: 0.86 }], ['Airedoodle', 'Airedale Terrier', POO, 4], ['Beaglepoo', 'Beagle', POO, 4, { extra: 'none' }],
+  ['Jackapoo', 'Jack Russell Terrier', POO, 4], ['Pomapoo', 'Pomeranian', POO, 4], ['Chipoo', 'Chihuahua', POO, 2, paint('tuxedo', B, W, B)], ['Peekapoo', 'Pekingese', POO, 4], ['Westiepoo', 'West Highland Terrier', POO, 4, { extra: 'both' }], ['Cairnoodle', 'Cairn Terrier', POO, 4, { extra: 'beard' }], ['Lhasapoo', 'Lhasa Apso', POO, 4],
+  ['Havapoo', 'Havanese', POO, 4, paint('solid', B)], ['Bichpoo', 'Bichon Frise', POO, 4], ['Papipoo', 'Papillon', POO, 4, { extra: 'none' }], ['Merle Doodle', 'Labradoodle', 'Australian Shepherd', 1], ['Parti Doodle', 'Labradoodle', POO, 0, paint('patches', W, B, W)],
+  // more mutts
+  ['Puggle', 'Pug', 'Beagle', 3, paint('mask', F, K)], ['Chiweenie', 'Chihuahua', 'Dachshund', 3], ['Pomsky', 'Pomeranian', 'Siberian Husky', 1], ['Morkie', 'Maltese', 'Yorkshire Terrier', 1], ['Chorkie', 'Chihuahua', 'Yorkshire Terrier', 1], ['Shorkie', 'Shih Tzu', 'Yorkshire Terrier', 1, paint('patches', W, B, W)],
+  ['Borador', 'Border Collie', 'Labrador Retriever', 2, paint('tuxedo', K, W, K)], ['Goldador', 'Golden Retriever', 'Labrador Retriever', 2], ['Sheprador', 'German Shepherd', 'Labrador Retriever', 4], ['Goberian', 'Golden Retriever', 'Siberian Husky', 1, paint('belly', '#d9a866', W, W)], ['Gerberian Shepsky', 'German Shepherd', 'Siberian Husky', 5], ['Horgi', 'Siberian Husky', 'Corgi', 3],
+  ['Corgidor', 'Corgi', 'Labrador Retriever', 4, paint('tuxedo', K, W, K)], ['Auggie', 'Australian Shepherd', 'Corgi', 4], ['Beagador', 'Beagle', 'Labrador Retriever', 4], ['Jug', 'Jack Russell Terrier', 'Pug', 5, paint('patches', W, T, W)], ['Bugg', 'Boston Terrier', 'Pug', 4], ['Frug', 'French Bulldog', 'Pug', 1, paint('mask', F, K)], ['Texas Heeler', 'Australian Shepherd', 'Australian Cattle Dog', 5], ['Chug', 'Chihuahua', 'Pug', 5, paint('points', K, T, T)],
+];
+for (const [name, a, b, pup, own] of MUTTS) BREEDS[name] = { ...mutt(a, b, pup), ...own };
+// what an adopted dog is called and looks like: one breed, or a pup from the litter of two
+export function bred(breed, mix, pup = 0) {
+  if (!Object.hasOwn(BREEDS, breed) || (mix && !Object.hasOwn(BREEDS, mix)) || !PUPS[pup]) throw new Error('Pick a breed');
+  return mix && mix !== breed ? { breed: `${breed} x ${mix}`, look: mutt(breed, mix, pup) } : { breed, look: { ...BREEDS[breed] } };
+}
+
 // ---------- shop ----------
 // food, drink, toy and groom raise a need. used: gone after one use. Everything else is kept for good. price 0: everyone has it.
 const item = (kind, list) => list.map(([id, name, icon, price, more]) => [id, { id, kind, name, icon, price, ...more }]);
@@ -173,7 +222,7 @@ export function petBadges(pet) {
 
 // points to spend: work points and badges, plus what the dog earned, minus what was spent. Spending never lowers the leaderboard.
 export function wallet(db, who) {
-  const pet = db.pets?.[who], base = points(db, who);
+  const pet = db.pets?.[who], base = points(db, who) + (db.bank?.[who] || 0); // bank: dogs bought and sold
   if (!pet) return base;
   const badges = petBadges(pet).reduce((sum, b) => sum + BADGE_POINTS.slice(0, b.tier).reduce((x, y) => x + y, 0), 0);
   return base + pet.won + (level(pet) - 1) * LEVEL_POINTS + badges - pet.spent;
@@ -201,7 +250,7 @@ const count = (pet, key, xp, n = 1) => { pet.did[key] = (pet.did[key] || 0) + n;
 const awake = (pet) => { if (pet.asleep) throw new Error(`${pet.name} is asleep. Shh!`); };
 const petName = (v) => { const name = String(v || '').trim().slice(0, 20); if (!name) throw new Error('Your dog needs a name'); return name; };
 
-function checkLook(look) {
+export function checkLook(look) {
   const oneOf = { coat: COATS, pattern: PATTERNS, ears: EARS, tail: TAILS, extra: EXTRAS }, out = {};
   for (const [k, list] of Object.entries(oneOf)) { if (!Object.hasOwn(list, look[k])) throw new Error(`Pick a ${k}`); out[k] = look[k]; }
   for (const k of ['c1', 'c2', 'c3', 'eye']) { if (!/^#[0-9a-f]{6}$/i.test(look[k])) throw new Error('Pick a color'); out[k] = look[k]; }
@@ -210,16 +259,21 @@ function checkLook(look) {
 }
 
 export const ops = {
-  adopt(db, who, { name, breed }, now) {
+  adopt(db, who, { name, breed, mix, pup }, now) {
     if (db.pets?.[who]) throw new Error('You already have a dog');
-    if (!Object.hasOwn(BREEDS, breed)) throw new Error('Pick a breed');
-    (db.pets ||= {})[who] = { name: petName(name), breed, look: { ...BREEDS[breed] }, born: now, at: now, scooped: now, asleep: false, xp: 0, won: 0, spent: 0,
+    (db.pets ||= {})[who] = { name: petName(name), ...bred(breed, mix, pup), born: now, at: now, scooped: now, asleep: false, xp: 0, won: 0, spent: 0,
       need: { food: 60, water: 60, fun: 50, clean: 80, rest: 90, love: 50 }, owned: {}, wear: {}, room: 'yard', decor: [], did: {}, best: {}, day: {} };
   },
-  customize(db, who, { name, breed, look }, now) {
-    const clean = checkLook(look), called = petName(name);
-    if (!Object.hasOwn(BREEDS, breed)) throw new Error('Pick a breed');
-    Object.assign(mine(db, who, now), { name: called, breed, look: clean });
+  customize(db, who, { name, breed, mix, look }, now) {
+    const clean = checkLook(look), called = petName(name), kind = bred(breed, mix).breed;
+    Object.assign(mine(db, who, now), { name: called, breed: kind, look: clean });
+  },
+  // which dog is out: your own, or a day care dog you own
+  lead(db, who, id, now) {
+    const pet = mine(db, who, now);
+    if (!id) { delete pet.lead; return; }
+    if (db.owners?.[id]?.who !== who) throw new Error('That dog is not yours');
+    pet.lead = id;
   },
   // food, drinks, toys and baths
   use(db, who, id, now) {

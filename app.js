@@ -1,7 +1,9 @@
 import * as L from './logic.js';
 import { h } from './html.js';
-import { ops as petRules, wallet } from './pet.js';
-import { petUI } from './pet-ui.js';
+import { ops as petRules, wallet, checkLook } from './pet.js';
+import { petUI, spriteForm, mountSprite, mixForm, readLook } from './pet-ui.js';
+import { lookOf, growOf, guessParents, ownerOf, worth } from './market.js';
+import { drawDog } from './dog-art.js';
 import { githubStore, demoStore, lock, unlock, userId, gh, canWrite } from './store.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -87,7 +89,7 @@ function petAct(op, ...args) {
   const next = { ...db, pets: { ...db.pets, [me]: structuredClone(db.pets?.[me]) } }, out = petRules[op](next, me, ...args); // throws before anything is kept
   db = next; saves++;
   petOps.push([me, op, ...args]);
-  const soon = ['adopt', 'customize', 'buy', 'finish'].includes(op);
+  const soon = ['adopt', 'customize', 'buy', 'lead', 'finish'].includes(op);
   if (soon || !petTimer) { clearTimeout(petTimer); petTimer = setTimeout(flushPet, soon ? 3000 : 60000); }
   return out;
 }
@@ -100,7 +102,7 @@ function flushPet() {
     .then((next) => { petOps = petOps.slice(list.length); petSending = null; saves++; adopt(next); if (petOps.length && !petTimer) petTimer = setTimeout(flushPet, 60000); })
     .catch((e) => { petSending = null; toast(e.message, true); }); // kept, and tried again by sync
 }
-const pet = petUI({ get db() { return db; }, get me() { return me; }, act: petAct, toast, render: () => render() });
+const pet = petUI({ get db() { return db; }, get me() { return me; }, act: petAct, save, toast, render: () => render() });
 
 // background saves (watch progress): no "Saving" pop-up
 function quiet(change, message) {
@@ -121,7 +123,7 @@ const name = (id) => db.dogs[id]?.name || '?';
 const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const avatar = (d, cls = '') => d.photo
   ? h`<img class="avatar ${cls}" data-media="${JSON.stringify(d.photo)}" alt="${d.name}">`
-  : h`<span class="avatar ${cls}" aria-hidden="true">${d.name[0].toUpperCase()}</span>`;
+  : h`<span class="avatar ${cls}" aria-hidden="true">${d.id ? drawDog(lookOf(d), { still: true, grow: growOf(d) }) : d.name[0].toUpperCase()}</span>`; // a dog without a photo shows its sprite
 const media = (m, training) => !m ? '' : m.type.startsWith('video')
   ? h`<video class="media" controls playsinline data-media="${JSON.stringify(m)}" data-training="${training}"></video>`
   : h`<img class="media" alt="" data-media="${JSON.stringify(m)}">`;
@@ -230,13 +232,14 @@ const views = {
 
   dogs() {
     return h`<h1>Dogs (${dogs().length})</h1><input type="search" id="find" placeholder="Search by name" aria-label="Search dogs by name">
-      ${dogs().length ? dogs().map((d, i) => h`<a class="card row" data-name="${d.name.toLowerCase()}" href="#dog/${d.id}"><b class="rank">${i + 1}</b>${avatar(d)}<span class="grow"><b>${d.name}</b><div class="muted">${[d.breed, L.yardsOf(d).map((y) => L.YARDS[y]).join(', ')].filter(Boolean).join(' · ')}</div>${marks(d)}${d.createdBy ? h`<div class="muted">Created by ${d.createdBy}</div>` : ''}</span></a>`)
+      <p><a class="btn" href="#pet/${encodeURIComponent(me)}/market">Buy, sell and trade dogs</a></p>
+      ${dogs().length ? dogs().map((d, i) => h`<a class="card row" data-name="${d.name.toLowerCase()}" href="#dog/${d.id}"><b class="rank">${i + 1}</b>${avatar(d)}<span class="grow"><b>${d.name}</b><div class="muted">${[d.breed, L.yardsOf(d).map((y) => L.YARDS[y]).join(', ')].filter(Boolean).join(' · ')}</div>${marks(d)}${d.createdBy ? h`<div class="muted">Created by ${d.createdBy}</div>` : ''}</span><span class="tag">${ownerOf(db, d.id) || `${worth(db, d.id).price} pts`}</span></a>`)
         : h`<p>No dogs yet.</p>`}
       <a class="big" href="#new">${icon.add}Create new dog</a>`;
   },
 
   leaders() {
-    return h`<h1>Leaderboard</h1><p><a class="btn" href="#pet/${encodeURIComponent(me)}/scores">🎮 Game leaderboards</a></p>${L.leaderboard(db).map((r) => h`<a class="card row ${r.who === me ? 'mine' : ''}" href="#person/${encodeURIComponent(r.who)}"><b class="rank">${['🥇', '🥈', '🥉'][r.rank - 1] || r.rank}</b>${avatar({ name: r.who, photo: db.people?.[r.who]?.photo })}<span class="grow"><b>${r.who}</b><div class="muted">${r.badges} badge${r.badges === 1 ? '' : 's'}</div></span><b>${r.points} pts</b></a>`)}`;
+    return h`<h1>Leaderboard</h1><p><a class="btn" href="#pet/${encodeURIComponent(me)}/scores">Game leaderboards</a></p>${L.leaderboard(db).map((r) => h`<a class="card row ${r.who === me ? 'mine' : ''}" href="#person/${encodeURIComponent(r.who)}"><b class="rank">${['🥇', '🥈', '🥉'][r.rank - 1] || r.rank}</b>${avatar({ name: r.who, photo: db.people?.[r.who]?.photo })}<span class="grow"><b>${r.who}</b><div class="muted">${r.badges} badge${r.badges === 1 ? '' : 's'}</div></span><b>${r.points} pts</b></a>`)}`;
   },
   person(id) {
     const who = decodeURIComponent(id || ''), p = db.people?.[who] || {};
@@ -292,6 +295,7 @@ const views = {
       <p><button class="small primary" data-act="best" data-dog="${id}">★ Find their BEST yard</button></p>
       <div class="card">${d.allergies ? h`<p class="warn">Allergies: ${d.allergies}</p>` : h`<p>No allergies listed</p>`}${d.tricks ? h`<p><b>Tricks:</b> ${d.tricks}</p>` : ''}${d.notes ? h`<p><b>Notes:</b> ${d.notes}</p>` : ''}</div>
       <a class="btn" href="#edit/${id}">Edit profile</a>
+      <div class="card row dogcard">${drawDog(lookOf(d), { grow: growOf(d) })}<span class="grow"><b>${ownerOf(db, id) ? `Owned by ${ownerOf(db, id)}` : 'No owner yet'}</b><div class="muted">Worth ${worth(db, id).price} points</div><a class="btn small" href="#pet/${encodeURIComponent(me)}/dog-${id}">${ownerOf(db, id) === me ? 'Play, sell or trade' : ownerOf(db, id) ? 'Make an offer' : `Buy ${d.name}`}</a></span></div>
       <h2>Energy: ${L.energyOf(d)}/5</h2><p class="muted">How are they with you? Most votes wins.</p>
       <div class="row">${[1, 2, 3, 4, 5].map((v) => h`<button class="small ${d.votes?.[me] === v ? 'primary' : ''}" aria-pressed="${d.votes?.[me] === v}" data-act="vote" data-dog="${id}" data-level="${v}">${v}</button>`)}</div>
       <p class="muted">1 very mellow, 3 balanced, 5 wild</p>
@@ -395,6 +399,7 @@ function dogForm(d) {
     <label for="name">Name</label><input id="name" name="name" value="${v.name}" required>
     <label for="pic">Profile photo</label><input id="pic" type="file" name="file" accept="image/*">
     ${text('breed', 'Breed')}${text('age', 'Age')}
+    <h2>Their game sprite</h2><p class="muted">Made from the breed you typed. For a mutt, type both (like "lab / pit mix") or pick the second one here. Pick their color, or change any part.</p>${mixForm(...guessParents(v.breed))}${spriteForm(lookOf(v))}
     <label for="size">Size</label><select id="size" name="size">${options([['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], v.size)}</select>
     <label for="energy">Energy</label><select id="energy" name="energy">${options([[1, '1 - very mellow'], [2, '2 - relaxed'], [3, '3 - balanced'], [4, '4 - excitable'], [5, '5 - wild']], v.energy)}</select>
     <label>Does well in (tick all that fit)</label><div class="picks">${Object.entries(L.YARDS).map(([y, label]) => h`<label class="check"><input type="checkbox" name="yards" value="${y}" ${L.yardsOf(v).includes(y) ? 'checked' : ''}>${label}</label>`)}</div>
@@ -469,6 +474,8 @@ function render() {
   shown = JSON.stringify(db); app.dataset.date = L.today();
   loadMedia();
   pet.mount();
+  const form = app.querySelector('[data-form=dog]');
+  if (form) mountSprite(form, guessParents);
 }
 
 async function sync() {
@@ -482,7 +489,7 @@ async function sync() {
     // never redraw over something being typed or picked
     const dirty = sheet.open || [...app.querySelectorAll('input,textarea,select')].some((e) => e.type === 'checkbox' ? e.checked !== e.defaultChecked : e.tagName === 'SELECT' ? ![...e.options].some((o) => o.selected && o.defaultSelected) && e.selectedIndex > 0 : e.value !== e.defaultValue);
     const playing = [...app.querySelectorAll('video')].some((v) => !v.paused);
-    if (!dirty && !playing && (!location.hash.startsWith('#pet/') || !!L.onShift(db, me, L.today()) !== !!app.querySelector('.shift-sleep')) && (JSON.stringify(db) !== shown || app.dataset.date !== L.today())) render();
+    if (!dirty && !playing && (!location.hash.startsWith('#pet/') || /\/(market|dog-[^/]*)$/.test(location.hash) || !!L.onShift(db, me, L.today()) !== !!app.querySelector('.shift-sleep')) && (JSON.stringify(db) !== shown || app.dataset.date !== L.today())) render();
   } catch (e) { toast(e.message, true); }
 }
 
@@ -568,10 +575,10 @@ const actions = {
   async seen(b) { await save((x) => L.seeAlert(x, me, b.dataset.dog), 'saw move alert'); render(); },
   menu() {
     const links = [['#day', '📅', 'Day'], ['#dogs', '🐕', 'Dogs'], ['#calendar', '🗓️', 'Calendar'], ['#photos', '📷', 'Photos'], ['#training', '🎓', 'Training'], ['#leaders', '🏆', 'Leaderboard'], ['#updates', '🔔', 'Updates'],
-      [`#person/${encodeURIComponent(me)}`, '👤', 'My profile'], [`#pet/${encodeURIComponent(me)}`, '🐶', 'Virtual dog']];
+      [`#person/${encodeURIComponent(me)}`, '👤', 'My profile'], [`#pet/${encodeURIComponent(me)}`, '🐶', 'Virtual dog'], [`#pet/${encodeURIComponent(me)}/market`, '🏷️', 'Dog market']];
     sheet.innerHTML = h`<div class="row between"><h2>Menu</h2><button type="button" data-act="close" aria-label="Close menu">✕</button></div>
       <nav class="apps">${links.map(([href, icon, label]) => h`<a href="${href}"><span aria-hidden="true">${icon}</span>${label}</a>`)}</nav>
-      <p class="center muted">${L.points(db, me)} pts · 🪙 ${wallet(db, me)}</p>
+      <p class="center muted">${L.points(db, me)} pts · ${wallet(db, me)} to spend</p>
       <p class="center muted">Signed in as <b>${me}</b>${store.demo ? ' (demo: saves on this phone only)' : ''} · <a href="#" data-act="logout">Log out</a></p>`;
     sheet.showModal();
   },
@@ -658,7 +665,7 @@ const forms = {
   },
   async dog(f, form) {
     const id = form.dataset.dog, photo = await prepare(f.get('file'));
-    const dog = { id, friends: f.getAll('friends'), avoid: f.getAll('avoid'), shy: f.has('shy'), lays: f.has('lays'), noSmalls: f.has('noSmalls'), energy: Number(f.get('energy')) };
+    const dog = { id, friends: f.getAll('friends'), avoid: f.getAll('avoid'), shy: f.has('shy'), lays: f.has('lays'), noSmalls: f.has('noSmalls'), energy: Number(f.get('energy')), look: checkLook(readLook(form)) };
     dog.yards = f.getAll('yards');
     for (const k of ['name', 'breed', 'age', 'size', 'allergies', 'tricks', 'notes']) dog[k] = f.get(k).trim();
     if (photo) dog.photo = photo;

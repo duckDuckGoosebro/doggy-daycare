@@ -1,5 +1,7 @@
 // Puppy Pile: fit every sleepy puppy onto the blanket. Levels are made from their number, so everyone gets the same ones.
 import { h } from './html.js';
+import { Stage, toCanvas, scale2x } from './pixel.js';
+import { play } from './sound.js';
 
 export const LEVELS = 300;
 // [from level, width, height, cushions (squares to leave empty)]
@@ -56,26 +58,27 @@ export function makeLevel(level) {
 }
 
 const COLORS = ['#f2a65a', '#c98b5c', '#f6d58e', '#b9c0cc', '#e9b7a0', '#a8836a', '#f3efe6', '#d9774f', '#8f9bb3', '#e8c39e', '#9c7b92', '#cfa15e'];
-const ink = '#3a2a2a';
+const pictures = new Map(), C = 26; // pixels per square
 
+// a stretched-out puppy covering its squares
 export function pieceArt(cells, color, asleep) {
-  const has = new Set(cells.map(String)), at = (x, y) => has.has(`${x},${y}`);
-  const W = Math.max(...cells.map((c) => c[0])) + 1, H = Math.max(...cells.map((c) => c[1])) + 1;
-  const shapes = cells.flatMap(([x, y]) => [[x * 100 + 7, y * 100 + 7, 86, 86, 30], at(x + 1, y) && [x * 100 + 60, y * 100 + 7, 80, 86, 0], at(x, y + 1) && [x * 100 + 7, y * 100 + 60, 86, 80, 0], at(x + 1, y) && at(x, y + 1) && at(x + 1, y + 1) && [x * 100 + 60, y * 100 + 60, 80, 80, 0]].filter(Boolean));
-  const rects = (paint) => shapes.map(([x, y, w, h_, r]) => h`<rect x="${x}" y="${y}" width="${w}" height="${h_}" rx="${r}" ${paint}/>`);
-  const ends = (c) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => at(c[0] + dx, c[1] + dy)).length;
-  const head = [...cells].sort((a, b) => ends(a) - ends(b))[0], tail = [...cells].reverse().find((c) => c !== head && ends(c) === 1) || cells.at(-1);
-  const hx = head[0] * 100 + 50, hy = head[1] * 100 + 50;
-  return h`<svg viewBox="0 0 ${W * 100} ${H * 100}" aria-hidden="true">
-    ${rects(h`fill="${ink}" stroke="${ink}" stroke-width="10"`)}${rects(h`fill="${color}"`)}
-    <path d="M${tail[0] * 100 + 50} ${tail[1] * 100 + 68} q24 4 26 -22" fill="none" stroke="${ink}" stroke-width="17" stroke-linecap="round"/><path d="M${tail[0] * 100 + 50} ${tail[1] * 100 + 68} q24 4 26 -22" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"/>
-    <g transform="translate(${hx} ${hy})" stroke="${ink}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
-      <circle r="34" fill="${color}"/>
-      <path d="M-24 -26 C-50 -30 -50 14 -32 12 C-20 10 -22 -12 -16 -26 Z M24 -26 C50 -30 50 14 32 12 C20 10 22 -12 16 -26 Z" fill="#7a4e36"/>
-      <ellipse cy="13" rx="17" ry="13" fill="#fff6ea" stroke="none"/>
-      ${asleep ? h`<path d="M-19 -6 q6 7 12 0 M7 -6 q6 7 12 0" fill="none"/>` : h`<circle cx="-13" cy="-6" r="5" fill="${ink}" stroke="none"/><circle cx="13" cy="-6" r="5" fill="${ink}" stroke="none"/>`}
-      <ellipse cy="8" rx="7" ry="5" fill="${ink}" stroke="none"/><path d="M-7 18 q7 7 14 0" fill="none"/>
-    </g></svg>`;
+  const key = JSON.stringify([cells, color, asleep]);
+  if (!pictures.has(key)) {
+    const has = new Set(cells.map(String)), at = (x, y) => has.has(`${x},${y}`), mid = ([x, y]) => [x * C + C / 2 - 0.5, y * C + C / 2 - 0.5];
+    const s = new Stage((Math.max(...cells.map((c) => c[0])) + 1) * C, (Math.max(...cells.map((c) => c[1])) + 1) * C);
+    const ends = (c) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => at(c[0] + dx, c[1] + dy)).length;
+    const head = [...cells].sort((a, b) => ends(a) - ends(b))[0], tail = [...cells].reverse().find((c) => c !== head && ends(c) === 1) || cells.at(-1), [hx, hy] = mid(head), [tx, ty] = mid(tail);
+    s.blob(cells.flatMap(([x, y]) => [[x, y], at(x + 1, y) && [x + 1, y], at(x, y + 1) && [x, y + 1]].filter(Boolean).map((to) => [...mid([x, y]), 0, 11.5, ...mid(to), 0, 11.5, color])), { soft: 2, paint: (x, y) => ((x * 7 + y * 3) % 61 === 0 ? '#f8f4ec' : undefined) });
+    s.blob([[tx - 3, ty + 4, 12, 3, tx + 5, ty + 1, 12, 2, color]]);
+    s.blob([[hx, hy, 14, 9.5, hx, hy, 14, 9.5, color]]);
+    for (const d of [-1, 1]) s.blob([[hx + d * 8, hy - 5, 20, 3, hx + d * 9.5, hy + 3, 20, 3.4, '#8a5230']]);
+    s.blob([[hx, hy + 4, 20, 4.2, hx, hy + 4, 20, 4.2, '#fff3e0']]);
+    const dot = (x, y, c) => { const i = Math.round(y) * s.w + Math.round(x); s.flat[i] = c; };
+    for (const d of [-1, 1]) if (asleep) for (const [u, v] of [[-1, 0], [0, 1], [1, 0]]) dot(hx + d * 4 + u, hy - 2 + v, '#2a1e22'); else for (const [u, v] of [[0, 0], [0, 1], [1, 0], [1, 1], [0, -1], [1, -1]]) dot(hx + d * 4 + u - (d > 0 ? 0 : 1), hy - 2 + v, u && v < 0 ? '#ffffff' : '#2a1e22');
+    for (const [u, v] of [[-1, 2], [0, 2], [1, 2], [0, 3], [-1, 5], [0, 5], [1, 5]]) dot(hx + u, hy + v, '#2a1e22');
+    pictures.set(key, toCanvas(scale2x(new Uint32Array(s.pixels().data.buffer), s.w, s.h)).toDataURL());
+  }
+  return h`<img src="${pictures.get(key)}" alt="" draggable="false">`;
 }
 
 // ui: { arena, say, pads, cleared (highest level solved), solved(level) -> points won }
@@ -106,13 +109,13 @@ export function playPuzzle({ arena, say, pads, cleared, solved }) {
       </div>
       <div class="pz-tray">${pieces.map((p, i) => !placed[i] && h`<button class="loose ${picked === i ? 'picked' : ''}" data-piece="${i}" aria-pressed="${picked === i}" aria-label="${label(i, 'waiting')}" style="width:${size(p)[0] * unit}px;height:${size(p)[1] * unit}px">${pieceArt(p.cells, COLORS[i % COLORS.length], false)}</button>`)}</div>
     </div>`;
-    pads.innerHTML = h`<button data-pz="undo" ${history.length && !done ? '' : 'disabled'}>↶ Undo</button><button data-pz="restart">⟳ Restart</button><button data-pz="hint" ${done ? 'disabled' : ''}>💡 Hint</button>${done && level < LEVELS ? h`<button class="primary" data-pz="next">Next level ›</button>` : ''}`;
+    pads.innerHTML = h`<button data-pz="undo" ${history.length && !done ? '' : 'disabled'}>↶ Undo</button><button data-pz="restart">⟳ Restart</button><button data-pz="hint" ${done ? 'disabled' : ''}>Hint</button>${done && level < LEVELS ? h`<button class="primary" data-pz="next">Next level ›</button>` : ''}`;
     if (!done) say(picked === null ? 'Fill every square with puppies.' : 'Now tap the square for its top-left end.');
   }
 
   function move(i, pos) {
     history.push([...placed]);
-    placed[i] = pos; picked = null;
+    placed[i] = pos; picked = null; play(pos ? 'pop' : 'tap');
     check();
   }
 
@@ -124,7 +127,7 @@ export function playPuzzle({ arena, say, pads, cleared, solved }) {
     cleared = Math.max(cleared, level);
     draw();
     say(`All tucked in! ${won ? `+${won} points` : ''}`);
-    arena.querySelector('.pz-board').classList.add('won');
+    play('win'); arena.querySelector('.pz-board').classList.add('won');
     pads.querySelector('.primary')?.focus({ preventScroll: true });
   }
 
@@ -194,7 +197,7 @@ export function playPuzzle({ arena, say, pads, cleared, solved }) {
     if (!cell || picked === null) return;
     const c = Number(cell.dataset.cell), [dx, dy] = puzzle.pieces[picked].cells[0], x = (c % puzzle.w) - dx, y = Math.floor(c / puzzle.w) - dy;
     if (fits(picked, x, y)) return move(picked, [x, y]);
-    say('It does not fit there.');
+    play('no'); say('It does not fit there.');
   };
   arena.onclick = pads.onclick = press;
   load(level);

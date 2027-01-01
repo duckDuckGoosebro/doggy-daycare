@@ -1,46 +1,113 @@
-// Drawings for the mini games, so they look the same on every phone (emoji don't).
+// Every thing that is not a dog: items, icons and game pieces, modelled and shaded with the same paint as the dogs.
 import { h } from './html.js';
+import { Stage, toCanvas, scale2x } from './pixel.js';
 
-const ink = '#3a2a2a';
-const art = (body, box = '0 0 48 48') => h`<svg class="sprite" viewBox="${box}" aria-hidden="true" stroke="${ink}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">${body}</svg>`;
-const bone = h`<path d="M13 19c-4-8-14-2-7 5-7 7 3 13 7 5h22c4 8 14 2 7-5 7-7-3-13-7-5z" fill="#fff6e0"/><path d="M14 22h18" stroke="#e3d2ad" fill="none"/>`;
-const leaf = (x, y, r, fill) => h`<ellipse cx="${x}" cy="${y}" rx="9" ry="5" fill="${fill}" transform="rotate(${r} ${x} ${y})"/>`;
+const S = 32, TAU = Math.PI * 2;
+// o: rounded parts [color, radius, x, y, x2, y2, radius2, height]. p: flat shape. d: flat detail line [color, x, y, x2, y2, ...]
+const o = (s, parts, opt) => s.blob(parts.map(([c, r, x, y, x2 = x, y2 = y, r2 = r, z = 0]) => [x, y, z, r, x2, y2, z, r2, c]), { soft: 0.8, ...opt });
+const p = (s, color, points, z = 20, tone = 0.6) => s.poly(points, color, z, tone);
+const d = (s, color, ...pts) => { for (let i = 0; i + 3 < pts.length; i += 2) { const [a, b, c, e] = pts.slice(i, i + 4), n = Math.max(1, Math.ceil(Math.hypot(c - a, e - b))); for (let k = 0; k <= n; k++) { const x = Math.round(a + ((c - a) * k) / n), y = Math.round(b + ((e - b) * k) / n), j = y * S + x; if (s.z[j] > -1e8) s.flat[j] = color; } } };
+const box = (x, y, x2, y2) => [[x, y], [x2, y], [x2, y2], [x, y2]];
+const ring = (x, y, rx, ry, n = 20) => Array.from({ length: n }, (_, i) => [x + Math.cos((i / n) * TAU) * rx, y + Math.sin((i / n) * TAU) * ry]);
+const star = (x, y, R, r, n = 5) => Array.from({ length: n * 2 }, (_, i) => { const a = (i / n) * Math.PI - Math.PI / 2, k = i % 2 ? r : R; return [x + Math.cos(a) * k, y + Math.sin(a) * k]; });
+const eye = (s, x, y) => { d(s, '#2a1e22', x, y, x, y + 1, x + 1, y + 1, x + 1, y); };
+const INK = '#2a1e22', WOOD = '#9a643c', LEAF = '#4f9f4a';
+const ball = (c, paint) => (s) => o(s, [[c, 11, 16, 16]], { paint });
+const bowl = (c, fill, bits) => (s) => { o(s, [[fill, 6, 11, 14, 21, 14]]); if (bits) o(s, [[bits, 2.6, 10, 11], [bits, 2.6, 15, 9], [bits, 2.6, 20, 10], [bits, 2.6, 23, 13], [bits, 2.6, 13, 14], [bits, 2.6, 18, 13]], { soft: 0.3 }); p(s, c, [[3, 15], [29, 15], [26, 27], [6, 27]], 30); p(s, c, box(5, 26, 27, 29), 31, 0.2); p(s, '#ffffff', box(13, 19, 19, 22), 32, 0.5); };
+const tree = (c) => (s) => { o(s, [[WOOD, 2.6, 16, 19, 16, 29]]); o(s, [[c, 7, 9, 15], [c, 7, 23, 15], [c, 8, 16, 9], [c, 6, 16, 17]], { tex: 'leaf' }); };
+const bean = (c, eyes) => (s) => { o(s, [[c, 9, 16, 18]]); eyes?.(s); };
+const heart = (c) => (s) => { o(s, [[c, 6.5, 10.5, 12], [c, 6.5, 21.5, 12], [c, 6.5, 11, 13, 16, 24, 2], [c, 6.5, 21, 13, 16, 24, 2]], { soft: 2 }); d(s, '#ffffff', 8, 9, 9, 8); };
+const paw = (c) => (s) => o(s, [[c, 6, 16, 21, 16, 22, 7], [c, 3.4, 6.5, 15], [c, 3.6, 12, 8], [c, 3.6, 20, 8], [c, 3.4, 25.5, 15]], { soft: 0.3 });
 
-const SPRITES = {
-  bone: () => art(bone),
-  meat: () => art(h`<path d="M8 27c-3-12 9-20 21-18s15 13 9 22-27 10-30-4z" fill="#d6455c"/><path d="M15 25c0-7 8-10 14-8s7 9 3 13-17 4-17-5z" fill="#f28a9a" stroke="none"/><circle cx="24" cy="24" r="5" fill="#fff6e0"/>`),
-  carrot: () => art(h`<path d="M30 12c8 3 9 10 4 13L9 42c-3 2-5 0-4-3L22 13c2-4 5-3 8-1z" fill="#f58a1f"/><path d="M31 14c0-8 5-11 8-11-1 4 1 5 6 4-2 6-7 8-12 9z" fill="#4fae52"/><path d="M19 22l5 4M14 31l4 3" fill="none"/>`),
-  drumstick: () => art(h`<path d="M29 5c11 0 17 11 12 19s-15 9-20 7l-7 7c1 6-7 9-9 3-6-1-4-9 3-9l7-7c-3-9 2-20 14-20z" fill="#c9773a"/><path d="M27 11c5-2 10 1 11 5" stroke="#f0b073" fill="none"/>`),
-  chocolate: () => art(h`<rect x="9" y="7" width="30" height="34" rx="4" fill="#6b3f26"/><path d="M19 7v20M29 7v20M9 17h30" stroke="#8d5a3b" fill="none"/><path d="M7 27h34v13c0 2-1 3-3 3H10c-2 0-3-1-3-3z" fill="#c8334a"/>`),
-  grapes: () => art(h`${[[15, 17], [25, 16], [34, 18], [20, 26], [30, 26], [25, 35]].map(([x, y]) => h`<circle cx="${x}" cy="${y}" r="7" fill="#8b52c4"/>`)}<path d="M25 11c0-5 3-7 7-7" fill="none"/>${leaf(18, 9, 20, '#4fae52')}`),
-  onion: () => art(h`<path d="M24 10c12 7 18 14 15 23s-27 11-31 0 4-16 16-23z" fill="#d9a05b"/><path d="M24 11c-7 9-9 19-4 29M24 11c7 9 9 19 4 29" stroke="#f3cd97" fill="none"/><path d="M24 10V3M24 10l5-5" fill="none"/>`),
-  star: () => art(h`<path d="M24 4l6 13 14 2-10 10 3 14-13-7-13 7 3-14L4 19l14-2z" fill="#ffd54a"/>`),
-  cone: () => art(h`<path d="M20 6h8l10 32H10z" fill="#ff7a2f"/><path d="M16 19h16l3 9H13z" fill="#fff"/><rect x="5" y="37" width="38" height="7" rx="3" fill="#ff7a2f"/>`),
-  rock: () => art(h`<path d="M4 44l5-17 12-10 14 4 9 13 1 10z" fill="#98a0ab"/><path d="M13 29l9-7 8 3" stroke="#c9cfd7" fill="none"/>`),
-  log: () => art(h`<path d="M9 22h30c8 0 8 21 0 21H9z" fill="#9a6a3f"/><ellipse cx="10" cy="32.500" rx="7" ry="10.500" fill="#e2bd8b"/><ellipse cx="10" cy="32.500" rx="3" ry="5" fill="none"/><path d="M22 29h12M20 37h16" stroke="#6f4a2a" fill="none"/>`),
-  cactus: () => art(h`<path d="M19 45V11c0-8 11-8 11 0v14h4v-7c0-6 8-6 8 0v9c0 5-4 7-12 7v11zM19 31c-9 0-13-2-13-8v-6c0-6 8-6 8 0v5h5" fill="#3fa35a"/><path d="M24 12v28" stroke="#7bd08d" fill="none"/>`),
-  tree: () => art(h`<path d="M21 46V30h7v16z" fill="#8a5a36"/><circle cx="15" cy="22" r="11" fill="#4f9f4a"/><circle cx="33" cy="22" r="11" fill="#4f9f4a"/><circle cx="24" cy="13" r="12" fill="#62b356"/><path d="M19 10c2-3 6-4 9-2" stroke="#a6dd8f" fill="none"/>`),
-  pine: () => art(h`<path d="M21 46v-8h6v8z" fill="#8a5a36"/><path d="M24 3l13 17h-7l11 17H7l11-17h-7z" fill="#3c8a62"/>`),
-  house: () => art(h`<path d="M8 22h32v23H8z" fill="#f6dfb8"/><path d="M3 24L24 5l21 19z" fill="#c8503c"/><path d="M20 45V31h9v14z" fill="#8a5a36"/><path d="M11 28h6v7h-6zM33 28h5v7h-5z" fill="#9fd3f5"/>`),
-  squirrel: () => art(h`<path d="M30 40c16 2 18-26 4-31-9-2-12 9-5 12 5 2 3 9-3 9z" fill="#b8662e"/><ellipse cx="21" cy="32" rx="9" ry="11" fill="#cf7d3c"/><circle cx="16" cy="18" r="8" fill="#cf7d3c"/><path d="M15 11l1-7 5 8z" fill="#cf7d3c"/><circle cx="13" cy="17" r="1.500" fill="${ink}"/><ellipse cx="18" cy="34" rx="4" ry="6" fill="#f3d5ae" stroke="none"/><circle cx="12" cy="29" r="4" fill="#a8773f"/>`),
-  cat: () => art(h`<path d="M36 44c10-2 10-18 2-20" fill="none" stroke-width="6"/><ellipse cx="24" cy="34" rx="13" ry="11" fill="#7c828c"/><path d="M10 20L9 5l9 7h8l9-7-1 15c0 13-24 13-24 0z" fill="#9aa0aa"/><circle cx="17" cy="20" r="2" fill="#5fc46a"/><circle cx="27" cy="20" r="2" fill="#5fc46a"/><path d="M20 25h4l-2 2zM15 26l-9-1M29 26l9-1" fill="none"/>`),
-  duck: () => art(h`<path d="M6 30c0 14 26 16 34 4 4-6 4-12 2-14-4 6-10 6-14 6 6-6 5-20-6-20s-13 12-6 19c-5 0-10 1-10 5z" fill="#ffd54a"/><path d="M13 13l-10 2 9 5z" fill="#f58a1f"/><circle cx="19" cy="12" r="2" fill="${ink}"/><path d="M19 33c4 4 12 3 15-2" fill="none"/>`),
-  flowers: () => art(h`${[[12, 22, '#f06ea9'], [25, 12, '#ffd54a'], [37, 24, '#b58cf0']].map(([x, y, c]) => h`<path d="M${x} ${y}L24 45" stroke="#3f8f5a" fill="none"/><circle cx="${x}" cy="${y}" r="8" fill="${c}"/><circle cx="${x}" cy="${y}" r="3" fill="#fff"/>`)}${leaf(17, 39, 30, '#4fae52')}${leaf(31, 39, -30, '#4fae52')}`),
-  puddle: () => art(h`<ellipse cx="24" cy="38" rx="21" ry="7" fill="#6cc4ee"/><path d="M12 38h10M27 40h8" stroke="#fff" fill="none"/><path d="M14 26l-3-6M24 24v-8M34 26l3-6" stroke="#3fa9d8" fill="none"/>`),
-  hole: () => art(h`<path d="M2 44c6-18 16-18 20-6" fill="#b98352"/><ellipse cx="31" cy="39" rx="14" ry="6" fill="#4a2f1e"/><circle cx="10" cy="25" r="2.500" fill="#b98352"/><circle cx="19" cy="19" r="2" fill="#b98352"/>`),
-  mailbox: () => art(h`<path d="M22 46V26h5v20z" fill="#8a5a36"/><path d="M8 28V16c0-12 20-12 20 0v12zM18 7h14c10 2 10 12 8 21H28" fill="#2f7fd1"/><path d="M34 16V5h8v5h-8" fill="#e0463e"/><path d="M13 18h10" stroke="#fff" fill="none"/>`),
-  leaves: () => art(h`${[[14, 38, -20, '#e07a2f'], [27, 40, 15, '#c8503c'], [36, 35, -35, '#e8b33a'], [21, 31, 30, '#d9622b'], [31, 27, -5, '#e8b33a'], [13, 25, 50, '#c8503c'], [38, 18, 20, '#e07a2f']].map(([x, y, r, c]) => leaf(x, y, r, c))}`),
-  kid: () => art(h`<path d="M13 46l4-19h14l4 19z" fill="#f06ea9"/><circle cx="24" cy="16" r="11" fill="#f3c7a0"/><path d="M13 17c-2-18 24-18 22 0-6-2-9-6-10-8-2 4-7 7-12 8z" fill="#7a4b2a"/><circle cx="20" cy="18" r="1.500" fill="${ink}"/><circle cx="28" cy="18" r="1.500" fill="${ink}"/><path d="M21 22q3 3 6 0M17 31l-9 7" fill="none"/>`),
-  truck: () => art(h`<path d="M3 16h29v22H3zM32 22h8l5 9v7H32z" fill="#e0463e"/><path d="M35 25h5l3 6h-8z" fill="#9fd3f5"/><path d="M5 12h26M9 12v4M17 12v4M25 12v4" fill="none"/><circle cx="12" cy="39" r="5" fill="#333"/><circle cx="36" cy="39" r="5" fill="#333"/><path d="M8 24h18" stroke="#fff" fill="none"/>`),
-  paw: () => art(h`<ellipse cx="24" cy="33" rx="12" ry="10" fill="currentColor"/>${[[8, 22], [17, 11], [31, 11], [40, 22]].map(([x, y]) => h`<ellipse cx="${x}" cy="${y}" rx="5.500" ry="7" fill="currentColor"/>`)}`),
-  disc: () => art(h`<ellipse cx="24" cy="26" rx="22" ry="9" fill="#e0463e"/><ellipse cx="24" cy="23" rx="13" ry="4.500" fill="#ff8a80"/>`),
-  flag: () => art(h`<path d="M12 45V5" fill="none" stroke-width="3"/><path d="M13 6l28 9-28 11z" fill="#ffd54a"/><ellipse cx="13" cy="45" rx="9" ry="2.500" fill="#0003" stroke="none"/>`),
-  bee: () => art(h`<ellipse cx="17" cy="15" rx="7" ry="10" fill="#dff3ff" transform="rotate(-25 17 15)"/><ellipse cx="30" cy="15" rx="7" ry="10" fill="#dff3ff" transform="rotate(25 30 15)"/><ellipse cx="25" cy="29" rx="16" ry="11" fill="#ffd54a"/><path d="M22 18v22M31 19v20" stroke-width="4" fill="none"/><path d="M41 29l6 1-6 4z" fill="${ink}"/><circle cx="14" cy="27" r="2" fill="${ink}"/>`),
-  mound: () => art(h`<path d="M4 42c4-26 36-26 40 0z" fill="#b98352"/><path d="M14 32l3-3M27 25l4 2M31 35l4-2" stroke="#8a5a36" fill="none"/>`),
-  cloud: () => h`<svg class="sprite" viewBox="0 0 80 40" aria-hidden="true"><path d="M14 36C0 36 0 18 15 18 16 4 38 0 44 13c10-8 24-1 22 9 16-1 17 14 3 14z" fill="#fff"/></svg>`,
+const ART = {
+  // food and drinks
+  kibble: bowl('#d8453b', '#8a5230', '#a8683c'), bowl: bowl('#3a83dd', '#6cc4ee'), broth: bowl('#e0a24e', '#c9863e', '#f0c070'),
+  bone: (s) => o(s, [['#fff3d8', 3.4, 9, 22, 23, 9], ['#fff3d8', 4, 6, 20], ['#fff3d8', 4, 11, 26], ['#fff3d8', 4, 21, 6], ['#fff3d8', 4, 26, 11]], { soft: 0.5 }),
+  carrot: (s) => { o(s, [[LEAF, 2, 22, 10, 27, 3, 1.5], [LEAF, 2, 22, 10, 29, 9, 1.5], [LEAF, 2, 22, 10, 21, 2, 1.5]]); o(s, [['#f58a1f', 6, 20, 12, 6, 27, 1.5]]); d(s, '#c7600f', 17, 12, 20, 15); d(s, '#c7600f', 12, 17, 15, 20); },
+  bacon: (s) => { for (const y of [10, 20]) { o(s, [['#c8434a', 4, 5, y, 12, y + 3], ['#c8434a', 4, 12, y + 3, 20, y], ['#c8434a', 4, 20, y, 27, y + 3]]); d(s, '#ffd9c4', 3, y, 12, y + 3, 20, y, 28, y + 3); } },
+  drumstick: (s) => { o(s, [['#fff3d8', 2.4, 14, 19, 6, 27], ['#fff3d8', 2.6, 4, 25], ['#fff3d8', 2.6, 8, 29]]); o(s, [['#c9773a', 9, 20, 11, 15, 18, 5]]); d(s, '#f0b073', 20, 5, 24, 7); },
+  salmon: (s) => { o(s, [['#f08a6c', 7, 11, 16, 18, 16, 6], ['#f08a6c', 5, 18, 16, 25, 16, 2]]); p(s, '#f08a6c', [[23, 16], [30, 9], [29, 16], [30, 24]]); eye(s, 8, 14); d(s, '#ffd0b8', 13, 12, 14, 16, 13, 20); },
+  pupcup: (s) => { p(s, '#ffffff', [[8, 15], [24, 15], [22, 29], [10, 29]], 5); o(s, [['#fff8ea', 6, 11, 14], ['#fff8ea', 6, 21, 14], ['#fff8ea', 6, 16, 10], ['#fff8ea', 3, 16, 6, 18, 3, 1.5]], { soft: 1 }); p(s, '#d8453b', box(12, 20, 20, 24), 20); },
+  steak: (s) => { o(s, [['#f2c9b0', 10, 13, 17, 20, 13, 9]]); o(s, [['#c8434a', 7.5, 13, 17, 20, 13, 6.5, 8]]); o(s, [['#fff3d8', 3, 14, 16, 14, 16, 3, 16]]); },
+  pizza: (s) => { p(s, '#ffd257', [[5, 9], [27, 9], [16, 30]]); o(s, [['#c98a4a', 3.4, 5, 8, 27, 8, 3.4, 24]]); o(s, [['#d8453b', 2.8, 12, 15, 12, 15, 2.8, 22], ['#d8453b', 2.8, 20, 14, 20, 14, 2.8, 22], ['#d8453b', 2.5, 16, 21, 16, 21, 2.5, 22]], { soft: 0.3 }); },
+  cake: (s) => { p(s, '#ff9fc4', box(5, 16, 27, 29)); p(s, '#fff3e0', box(5, 21, 27, 24), 21); o(s, [['#ffffff', 3, 6, 16, 26, 16, 3, 22], ['#ffffff', 2.4, 9, 19, 9, 19, 2.4, 22], ['#ffffff', 2.4, 16, 20, 16, 20, 2.4, 22], ['#ffffff', 2.4, 23, 19, 23, 19, 2.4, 22]]); for (const x of [10, 16, 22]) { p(s, '#4fb4ff', box(x - 1, 7, x + 1, 14), 23); p(s, '#ffc933', box(x - 1, 3, x + 1, 6), 23); } },
+  water: (s) => { o(s, [['#4fb4ff', 9, 16, 20, 16, 4, 0.8]], { soft: 1.5 }); d(s, '#ffffff', 11, 18, 11, 21, 12, 23); },
+  meat: (s) => { o(s, [['#c9543f', 8, 13, 15, 19, 17]]); o(s, [['#fff3d8', 3, 3, 9, 29, 24, 3, -4], ['#fff3d8', 3.4, 3, 12], ['#fff3d8', 3.4, 28, 20]]); d(s, '#f2a08c', 10, 9, 16, 9); },
+  chocolate: (s) => { p(s, '#74452b', box(8, 3, 24, 20)); for (const y of [8, 14]) d(s, '#4d2c1b', 8, y, 23, y); for (const x of [13, 18]) d(s, '#4d2c1b', x, 3, x, 19); p(s, '#c8434a', box(6, 17, 26, 29), 22); d(s, '#ffc933', 7, 21, 25, 21); },
+  grapes: (s) => { o(s, [['#8b52c4', 4.4, 9, 13], ['#8b52c4', 4.4, 16, 12], ['#8b52c4', 4.4, 23, 13], ['#8b52c4', 4.4, 12, 19], ['#8b52c4', 4.4, 20, 19], ['#8b52c4', 4.4, 16, 25]], { soft: 0.2 }); o(s, [[LEAF, 3, 18, 6, 24, 4, 2], [WOOD, 1.2, 16, 8, 15, 2]]); },
+  onion: (s) => { o(s, [['#d9a05b', 9, 16, 20, 16, 6, 1.5]], { soft: 2, paint: (x) => ((x % 5) ? undefined : '#b87c3c') }); },
+  // toys
+  ball: (s) => { ball('#c6e045')(s); d(s, '#ffffff', 7, 9, 10, 13, 10, 19, 7, 23); d(s, '#ffffff', 25, 9, 22, 13, 22, 19, 25, 23); },
+  disc: (s) => { o(s, [['#e0463e', 4, 7, 17, 25, 17], ['#e0463e', 5, 12, 18, 20, 18]]); p(s, '#ff8a80', ring(16, 15, 8, 3)); }, frisbee: (s) => ART.disc(s),
+  squeaky: (s) => { o(s, [['#ffd54a', 8, 14, 21, 20, 21, 7], ['#ffd54a', 5, 24, 18, 28, 13, 1.5]]); o(s, [['#ffd54a', 6.5, 11, 10, 11, 10, 6.5, 6]]); o(s, [['#f58a1f', 2, 5, 11, 2, 12, 1.4, 8]]); eye(s, 9, 8); o(s, [['#e8b92e', 4, 18, 20, 23, 19, 2.5, 8]]); },
+  teddy: (s) => { o(s, [['#b57a45', 7.5, 16, 23], ['#b57a45', 3.5, 7, 21], ['#b57a45', 3.5, 25, 21], ['#b57a45', 3.6, 10, 29], ['#b57a45', 3.6, 22, 29]]); o(s, [['#b57a45', 3.4, 8, 5], ['#b57a45', 3.4, 24, 5], ['#b57a45', 8, 16, 11]], { soft: 0.4 }); o(s, [['#f0d5ae', 3.4, 16, 14, 16, 14, 3.4, 8]]); eye(s, 12, 9); eye(s, 19, 9); d(s, INK, 15, 12, 17, 12); },
+  soccer: (s) => { ball('#ffffff')(s); for (const [x, y] of [[16, 15], [7, 11], [25, 11], [10, 25], [22, 25]]) o(s, [['#3b4052', 2.9, x, y, x, y, 2.9, 12]], { shade: 0.1 }); },
+  yoyo: (s) => { o(s, [['#e8d9b8', 2.6, 8, 24, 24, 8]], { paint: (x, y) => ((x - y + 60) % 4 < 2 ? '#d8453b' : undefined) }); o(s, [['#e8d9b8', 4.4, 7, 25], ['#e8d9b8', 4.4, 25, 7]]); },
+  drone: (s) => { o(s, [['#a8e4ff', 7, 16, 12]]); o(s, [['#9aa4b8', 4, 6, 19, 26, 19, 4, 8], ['#9aa4b8', 5, 12, 20, 20, 20, 5, 8]]); for (const x of [7, 13, 19, 25]) o(s, [['#ffd54a', 1.7, x, 20, x, 20, 1.7, 15]]); },
+  // bath
+  soap: (s) => { o(s, [['#ff9fc4', 6, 9, 21, 23, 21]]); d(s, '#ffffff', 10, 21, 22, 21); o(s, [['#e6f6ff', 4, 8, 9], ['#e6f6ff', 3, 17, 6], ['#e6f6ff', 2.4, 24, 11]], { soft: 0.3 }); },
+  bubbles: (s) => { o(s, [['#bfe9ff', 7.5, 11, 19], ['#d9c9ff', 5.5, 22, 11], ['#bfe9ff', 3.6, 24, 24], ['#d9c9ff', 2.5, 9, 6]], { soft: 0.3 }); d(s, '#ffffff', 7, 15, 9, 13); d(s, '#ffffff', 19, 8, 20, 7); },
+  spa: (s) => { o(s, [['#ffffff', 4, 8, 12], ['#ffffff', 5, 15, 9], ['#ffffff', 4, 23, 11]]); p(s, '#e9eef5', [[3, 14], [29, 14], [26, 26], [6, 26]], 22); o(s, [['#ffc933', 1.8, 8, 27, 7, 30], ['#ffc933', 1.8, 24, 27, 25, 30]]); d(s, '#4fb4ff', 5, 17, 27, 17); },
+  // decorations
+  plant: (s) => { p(s, '#c8663c', [[9, 20], [23, 20], [21, 30], [11, 30]], 20); o(s, [[LEAF, 5, 10, 12], [LEAF, 5, 22, 12], [LEAF, 6, 16, 8], [LEAF, 5, 16, 16]], { tex: 'leaf' }); },
+  fountain: (s) => { p(s, '#a9b2c0', [[3, 21], [29, 21], [25, 30], [7, 30]], 20); p(s, '#6cc4ee', ring(16, 21, 12, 2.5), 22); o(s, [['#c3cad5', 2.4, 16, 20, 16, 12]]); p(s, '#a9b2c0', [[9, 11], [23, 11], [19, 15], [13, 15]], 23); o(s, [['#8fdcff', 2, 16, 10, 16, 4, 1.4], ['#8fdcff', 1.4, 16, 5, 10, 9, 1], ['#8fdcff', 1.4, 16, 5, 22, 9, 1]]); },
+  bed: (s) => { o(s, [['#3a83dd', 5, 6, 21, 26, 21], ['#3a83dd', 4.5, 5, 17], ['#3a83dd', 4.5, 27, 17]]); o(s, [['#fff3e0', 4, 9, 18, 23, 18, 4, 8]]); },
+  doghouse: (s) => { p(s, '#d8a468', box(6, 14, 26, 30)); for (const y of [18, 22, 26]) d(s, '#b07c46', 6, y, 25, y); p(s, '#4a2f2a', [[11, 30], [11, 21], [13, 18], [19, 18], [21, 21], [21, 30]], 21, 0.1); p(s, '#d8453b', [[16, 2], [31, 15], [28, 18], [16, 8], [4, 18], [1, 15]], 23); p(s, '#fff3d8', box(12, 12, 20, 15), 24); },
+  balloon: (s) => { o(s, [['#e8edf5', 0.8, 10, 14, 16, 30], ['#e8edf5', 0.8, 22, 14, 16, 30], ['#e8edf5', 0.8, 16, 10, 16, 30]]); o(s, [['#f0486e', 6, 9, 10]]); o(s, [['#4fb4ff', 6, 23, 10]]); o(s, [['#ffc933', 6, 16, 7, 16, 7, 6, 6]]); d(s, '#ffffff', 13, 5, 14, 4); },
+  tv: (s) => { o(s, [['#8a97a8', 1, 16, 8, 10, 2], ['#8a97a8', 1, 16, 8, 22, 2]]); p(s, '#7a4a35', box(3, 8, 29, 27)); p(s, '#8fd6f5', box(6, 11, 22, 24), 22); p(s, '#8fc95a', box(6, 19, 22, 24), 23); o(s, [['#ffc933', 1.5, 25.5, 13, 25.5, 13, 1.5, 24], ['#ffc933', 1.5, 25.5, 18, 25.5, 18, 1.5, 24]]); p(s, '#5a3527', box(7, 27, 11, 30)); p(s, '#5a3527', box(21, 27, 25, 30)); },
+  gnome: (s) => { o(s, [['#bfe9ff', 10, 16, 13]]); o(s, [['#3f9a62', 4, 16, 12, 16, 7, 1, 12], ['#3f9a62', 5, 16, 17, 16, 12, 2, 12]]); d(s, '#ffffff', 9, 9, 9, 9); d(s, '#ffffff', 22, 12, 22, 12); d(s, '#ffffff', 11, 16, 11, 16); p(s, WOOD, [[8, 22], [24, 22], [27, 30], [5, 30]], 24); },
+  trophy: (s) => { o(s, [['#ffc933', 1.8, 9, 7, 4, 9], ['#ffc933', 1.8, 4, 9, 9, 15], ['#ffc933', 1.8, 23, 7, 28, 9], ['#ffc933', 1.8, 28, 9, 23, 15]]); o(s, [['#ffc933', 7.5, 16, 9, 16, 14, 5], ['#ffc933', 2, 16, 18, 16, 24]]); p(s, '#ffe27a', box(8, 3, 24, 6), 20); p(s, '#7a4a35', box(9, 24, 23, 30), 20); },
+  // game pieces
+  star: (s) => p(s, '#ffc933', star(16, 17, 14, 6.5)),
+  cone: (s) => { p(s, '#ff7a2f', [[14, 3], [18, 3], [25, 27], [7, 27]]); p(s, '#ffffff', [[12, 12], [20, 12], [22, 18], [10, 18]], 21); p(s, '#e0621f', box(4, 26, 28, 30), 22); },
+  rock: (s) => o(s, [['#98a0ab', 9, 13, 20], ['#98a0ab', 7, 22, 23], ['#98a0ab', 5, 6, 25]], { soft: 2 }),
+  log: (s) => { o(s, [[WOOD, 7, 9, 21, 25, 21]]); p(s, '#e2bd8b', ring(7, 21, 4, 6.4), 22); d(s, WOOD, 6, 19, 8, 19, 8, 23, 6, 23, 6, 19); d(s, '#6f4528', 15, 18, 22, 18); d(s, '#6f4528', 17, 24, 27, 24); },
+  cactus: (s) => { o(s, [['#3fa35a', 5, 16, 8, 16, 27], ['#3fa35a', 3, 16, 20, 7, 18], ['#3fa35a', 3, 7, 18, 7, 11], ['#3fa35a', 3, 16, 17, 25, 15], ['#3fa35a', 3, 25, 15, 25, 8]], { soft: 0.6 }); d(s, '#a6e0ac', 16, 8, 16, 26); o(s, [['#ff6fa8', 2.5, 16, 3]]); },
+  tree: tree(LEAF), pine: (s) => { o(s, [[WOOD, 2.4, 16, 25, 16, 30]]); p(s, '#2f7f58', [[16, 11], [28, 27], [4, 27]], 20); p(s, '#3c9468', [[16, 6], [26, 20], [6, 20]], 21); p(s, '#4aa878', [[16, 1], [23, 13], [9, 13]], 22); },
+  house: (s) => { p(s, '#f6dfb8', box(5, 14, 27, 30)); p(s, WOOD, box(13, 20, 19, 30), 21); p(s, '#8fd6f5', box(7, 18, 11, 22), 21); p(s, '#8fd6f5', box(21, 18, 25, 22), 21); p(s, '#7a4a35', box(22, 3, 25, 10), 19); p(s, '#c8503c', [[16, 2], [31, 15], [1, 15]], 23); },
+  squirrel: (s) => { o(s, [['#b8662e', 5, 22, 25, 27, 15], ['#b8662e', 5, 27, 15, 23, 7, 4]], { tex: 'fluffy' }); o(s, [['#cf7d3c', 6, 14, 22], ['#cf7d3c', 5, 11, 11], ['#cf7d3c', 2, 13, 6, 14, 3, 1]]); o(s, [['#f3d5ae', 3.4, 12, 23, 12, 23, 3.4, 8]]); eye(s, 9, 10); o(s, [['#8a5230', 2.4, 7, 19, 7, 19, 2.4, 8]]); },
+  cat: (s) => { o(s, [['#9aa0aa', 2.2, 23, 27, 28, 19]]); o(s, [['#9aa0aa', 8, 16, 24]]); p(s, '#9aa0aa', [[7, 11], [8, 1], [14, 6]]); p(s, '#9aa0aa', [[25, 11], [24, 1], [18, 6]]); o(s, [['#9aa0aa', 8.5, 16, 12, 16, 12, 8.5, 14]]); d(s, '#5fc46a', 12, 11, 12, 12, 13, 12, 13, 11); d(s, '#5fc46a', 19, 11, 19, 12, 20, 12, 20, 11); d(s, '#f08a9a', 15, 14, 17, 14); },
+  duck: (s) => { o(s, [['#ffffff', 7.5, 15, 22, 22, 22, 6], ['#ffffff', 3, 25, 19, 29, 15, 1]]); o(s, [['#2f8f62', 5.5, 11, 9], ['#2f8f62', 3.4, 12, 13, 13, 18]]); o(s, [['#f58a1f', 2, 5, 10, 2, 11, 1.4, 6]]); eye(s, 9, 7); o(s, [['#8a5a3c', 4, 18, 21, 24, 20, 2.5, 8]]); },
+  flowers: (s) => { o(s, [[LEAF, 1.3, 8, 12, 16, 30], [LEAF, 1.3, 16, 8, 16, 30], [LEAF, 1.3, 25, 13, 16, 30], [LEAF, 2.5, 12, 26, 7, 23, 1], [LEAF, 2.5, 20, 26, 25, 23, 1]]); for (const [x, y, c] of [[8, 11, '#ff6fa8'], [17, 7, '#ffffff'], [25, 13, '#a98bff']]) { o(s, [0, 1, 2, 3, 4].map((i) => [c, 2.6, x + Math.cos(i * 1.257) * 3.4, y + Math.sin(i * 1.257) * 3.4]), { soft: 0.3 }); o(s, [['#ffc933', 2, x, y, x, y, 2, 8]]); } },
+  puddle: (s) => { p(s, '#5fbdf0', ring(16, 24, 14, 6)); d(s, '#d4f2ff', 8, 22, 15, 21); d(s, '#d4f2ff', 18, 26, 24, 25); o(s, [['#8fdcff', 2.4, 9, 13, 9, 9, 0.6], ['#8fdcff', 2.6, 17, 10, 17, 5, 0.6], ['#8fdcff', 2.2, 25, 14, 25, 10, 0.6]]); },
+  hole: (s) => { o(s, [['#b98352', 5, 7, 23], ['#b98352', 4, 12, 20]]); p(s, '#4a2f1e', ring(20, 25, 10, 4.5), 20, 0.2); o(s, [['#b98352', 1.8, 8, 11], ['#b98352', 1.4, 14, 8], ['#b98352', 1.4, 18, 13]]); },
+  mailbox: (s) => { p(s, WOOD, box(14, 20, 18, 31)); o(s, [['#2f7fd1', 7, 10, 13, 22, 13]]); p(s, '#2f7fd1', box(4, 13, 28, 20), 8); p(s, '#d8453b', box(24, 3, 26, 13), 22); p(s, '#d8453b', box(24, 3, 30, 7), 23); d(s, '#ffffff', 7, 14, 13, 14); },
+  leaves: (s) => { for (const [x, y, c, a] of [[8, 24, '#e07a2f', 0.4], [17, 26, '#c8503c', -0.3], [25, 23, '#e8b33a', 0.6], [13, 18, '#e8b33a', -0.7], [21, 16, '#d9622b', 0.2], [16, 9, '#c8503c', 0.9]]) { const u = Math.cos(a) * 5, v = Math.sin(a) * 5; o(s, [[c, 3.4, x, y, x + u, y + v, 0.8], [c, 3.4, x, y, x - u, y - v, 0.8]]); } },
+  kid: (s) => { o(s, [['#3a83dd', 5, 16, 21, 16, 26, 6], ['#f3c7a0', 2, 9, 20, 4, 24], ['#f3c7a0', 2, 23, 20, 28, 24]]); o(s, [['#f3c7a0', 7.5, 16, 11]]); o(s, [['#7a4b2a', 4, 11, 6, 21, 6, 4, 6], ['#7a4b2a', 3, 9, 9, 9, 11, 2, 6]]); eye(s, 13, 11); eye(s, 19, 11); d(s, '#c8503c', 15, 15, 17, 15); },
+  truck: (s) => { p(s, '#d8453b', box(2, 11, 21, 26)); p(s, '#d8453b', [[21, 13], [27, 13], [30, 19], [30, 26], [21, 26]], 20); p(s, '#8fd6f5', [[23, 15], [26, 15], [28, 19], [23, 19]], 21); p(s, '#dfe6ee', box(3, 7, 20, 9), 21); d(s, '#ffffff', 3, 19, 20, 19); for (const x of [8, 24]) { o(s, [['#3b4052', 4, x, 26, x, 26, 4, 24]]); o(s, [['#dfe6ee', 1.6, x, 26, x, 26, 1.6, 30]]); } },
+  paw: paw('#ffffff'), pawdark: paw('#6a4a3c'),
+  flag: (s) => { o(s, [['#dfe6ee', 1.3, 8, 3, 8, 29]]); p(s, '#ff5f7e', [[9, 3], [28, 9], [9, 15]]); o(s, [['#98a0ab', 2, 5, 29, 11, 29]]); },
+  bee: (s) => { o(s, [['#e6f6ff', 5, 12, 9, 10, 6], ['#e6f6ff', 5, 20, 9, 22, 6]]); o(s, [['#ffc933', 7.5, 13, 19, 20, 19, 6.5, 8]], { paint: (x) => (x % 7 < 3 && x > 13 ? '#4a3426' : undefined) }); eye(s, 9, 17); },
+  mound: (s) => { o(s, [['#b98352', 8, 11, 24], ['#b98352', 9, 18, 22], ['#b98352', 6, 25, 26]], { soft: 2 }); d(s, '#8a5a36', 12, 20, 14, 19); d(s, '#8a5a36', 19, 24, 22, 25); },
+  // buttons and meters
+  heart: heart('#f0486e'), moon: (s) => p(s, '#ffe27a', [...Array.from({ length: 14 }, (_, i) => { const a = -1.9 + i * 0.36; return [14 - Math.cos(a) * -12, 16 + Math.sin(a) * 12]; }).filter(([x]) => x > 0), ...Array.from({ length: 10 }, (_, i) => { const a = 2.2 - i * 0.44; return [9 + Math.cos(a) * 11, 15 + Math.sin(a) * 9]; })]),
+  sun: (s) => { p(s, '#ffc933', star(16, 16, 15, 9, 8), 1); o(s, [['#ffe27a', 7.5, 16, 16, 16, 16, 7.5, 8]]); }, bolt: (s) => p(s, '#ffc933', [[18, 2], [7, 18], [14, 18], [11, 30], [25, 12], [17, 12], [22, 2]]),
+  coin: (s) => { o(s, [['#ffc933', 12, 16, 16]], { paint: (x, y) => (Math.hypot(x - 16, y - 16) > 9.4 ? '#e0a01c' : undefined) }); s.blob([[16, 18, 12, 3, 16, 19, 12, 3.4, '#c98715'], [11, 14, 12, 1.7, 11, 14, 12, 1.7, '#c98715'], [14.5, 11, 12, 1.7, 14.5, 11, 12, 1.7, '#c98715'], [18, 11, 12, 1.7, 18, 11, 12, 1.7, '#c98715'], [21.5, 14, 12, 1.7, 21.5, 14, 12, 1.7, '#c98715']], { soft: 0.2 }); },
+  home: (s) => ART.doghouse(s), pad: (s) => { o(s, [['#8a7fd0', 7, 8, 18, 24, 18], ['#8a7fd0', 5, 6, 22], ['#8a7fd0', 5, 26, 22]]); p(s, '#3b4052', box(8, 13, 11, 22), 24); p(s, '#3b4052', box(5, 16, 14, 19), 24); o(s, [['#f0486e', 2, 25, 15, 25, 15, 2, 20], ['#ffc933', 2, 21, 19, 21, 19, 2, 20]]); },
+  cart: (s) => { o(s, [['#8a97a8', 1.3, 2, 5, 7, 6], ['#8a97a8', 1.3, 7, 6, 10, 22], ['#8a97a8', 1.3, 10, 23, 26, 23]]); p(s, '#3a83dd', [[7, 8], [30, 8], [27, 20], [10, 20]], 20); for (const x of [14, 20, 25]) d(s, '#1f5aa8', x, 8, x, 19); o(s, [['#3b4052', 2.6, 12, 28], ['#3b4052', 2.6, 24, 28]]); },
+  shirt: (s) => { p(s, '#d8453b', [[10, 4], [13, 7], [19, 7], [22, 4], [31, 11], [27, 17], [24, 15], [24, 29], [8, 29], [8, 15], [5, 17], [1, 11]]); p(s, '#ffe27a', star(16, 18, 5.5, 2.5), 22); },
+  brush: (s) => { o(s, [[WOOD, 2.5, 27, 4, 15, 16]]); o(s, [['#dfe6ee', 3.2, 15, 16, 13, 18]]); o(s, [['#f0486e', 4.5, 11, 21, 5, 28, 1.5]]); }, medal: (s) => { p(s, '#3a83dd', [[8, 2], [15, 2], [18, 14], [13, 14]]); p(s, '#d8453b', [[24, 2], [17, 2], [14, 14], [19, 14]], 21); o(s, [['#ffc933', 8.5, 16, 21, 16, 21, 8.5, 22]]); p(s, '#fff0b0', star(16, 21, 5, 2.3), 40); },
+  leash: (s) => { o(s, [['#d8453b', 2, 6, 7, 10, 3], ['#d8453b', 2, 10, 3, 14, 7], ['#d8453b', 2, 14, 7, 10, 12], ['#d8453b', 2, 10, 12, 6, 7], ['#d8453b', 2, 11, 12, 14, 20], ['#d8453b', 2, 14, 20, 22, 24]]); o(s, [['#dfe6ee', 3, 25, 25]]); p(s, INK, ring(25, 25, 1.3, 1.3), 30); p(s, INK, ring(10, 7.5, 1.8, 2.2), 30); },
+  hoop: (s) => { const pts = ring(16, 14, 11, 11, 22); pts.forEach(([x, y], i) => { const [u, v] = pts[(i + 1) % 22]; o(s, [[i % 4 < 2 ? '#f0486e' : '#ffc933', 2.6, x, y, u, v]]); }); p(s, WOOD, box(14, 26, 18, 31), 5); },
+  mess: (s) => o(s, [['#8a5230', 6, 9, 25, 23, 25], ['#8a5230', 5, 12, 18, 20, 18], ['#8a5230', 4, 15, 12, 17, 12], ['#8a5230', 2, 17, 8, 19, 5, 1]], { soft: 0.5 }),
+  bubble: (s) => { o(s, [['#cdeeff', 12, 16, 16]]); d(s, '#ffffff', 9, 13, 11, 9, 14, 7); d(s, '#ffffff', 22, 23, 23, 22); }, sparkle: (s) => { p(s, '#fff3a8', star(16, 16, 14, 3.5, 4)); p(s, '#ffffff', star(16, 16, 6, 2.5, 4), 21); },
+  woof: (s) => { p(s, '#ffffff', [[4, 4], [28, 4], [30, 7], [30, 18], [28, 21], [14, 21], [7, 29], [8, 21], [4, 21], [2, 18], [2, 7]]); for (const x of [9, 16, 23]) o(s, [['#3a83dd', 2, x, 12, x, 12, 2, 24]]); }, note: (s) => { o(s, [['#f0486e', 4, 9, 25], ['#f0486e', 4, 23, 22], ['#f0486e', 1.5, 12, 24, 12, 6], ['#f0486e', 1.5, 26, 21, 26, 4], ['#f0486e', 2.5, 12, 6, 26, 4]]); },
+  mute: (s) => { o(s, [['#8a97a8', 4, 9, 25], ['#8a97a8', 4, 23, 22], ['#8a97a8', 1.5, 12, 24, 12, 6], ['#8a97a8', 1.5, 26, 21, 26, 4], ['#8a97a8', 2.5, 12, 6, 26, 4]]); o(s, [['#d8453b', 1.8, 4, 4, 28, 28, 1.8, 20]]); }, swap: (s) => { p(s, '#45b06a', [[3, 11], [20, 11], [20, 5], [30, 13], [20, 20], [20, 15], [3, 15]]); p(s, '#ffa02f', [[29, 21], [12, 21], [12, 16], [2, 23], [12, 31], [12, 26], [29, 26]], 21); },
+  bag: (s) => { o(s, [['#c98715', 1.5, 11, 11, 11, 6], ['#c98715', 1.5, 11, 5, 21, 5], ['#c98715', 1.5, 21, 6, 21, 11]]); p(s, '#f0486e', [[6, 10], [26, 10], [28, 29], [4, 29]], 20); }, scroll: (s) => { p(s, '#fff3d8', box(6, 4, 26, 28)); for (const y of [10, 14, 18, 22]) d(s, '#8a7058', 9, y, 22, y); },
+  cushion: (s) => { o(s, [['#e8788f', 8, 11, 11], ['#e8788f', 8, 21, 11], ['#e8788f', 8, 11, 21], ['#e8788f', 8, 21, 21]], { soft: 3 }); o(s, [['#ffd0da', 2.2, 16, 16, 16, 16, 2.2, 12]]); },
+  question: bean('#6d7f93'),
 };
-
-export const sprite = (name) => SPRITES[name]();
-
-// sky, sun, drifting clouds and hills behind a game
-export const scenery = () => h`<div class="sky" aria-hidden="true"><i class="sun"></i>${[[8, 60, 0], [22, 44, -17], [4, 36, -31]].map(([top, w, delay]) => h`<span class="cloud" style="top:${top}%;width:${w * 1.4}px;animation-delay:${delay}s">${sprite('cloud')}</span>`)}<i class="hills far"></i><i class="hills near"></i></div>`;
+// other names for the same drawing: shop items and needs
+const SAME = { chicken: 'drumstick', food: 'kibble', fun: 'ball', clean: 'bubbles', rest: 'moon', love: 'heart', toy: 'ball', groom: 'soap', trick: 'hoop', scoop: 'mess', walk: 'leash', game: 'pad', things: 'bag', level: 'star', drink: 'water' };
+export const SPRITE_NAMES = Object.keys(ART);
+const urls = new Map();
+export function sprite(name, cls = '') {
+  const key = SAME[name] || name;
+  if (!urls.has(key)) {
+    const stage = new Stage(S, S); (ART[key] || ART.question)(stage);
+    urls.set(key, toCanvas(scale2x(new Uint32Array(stage.pixels().data.buffer), S, S)).toDataURL());
+  }
+  return h`<img class="sprite ${cls}" src="${urls.get(key)}" alt="" draggable="false">`;
+}
+// a shop item's picture; three ids mean something else in the games
+export const itemSprite = (i) => sprite(i.kind === 'decor' ? { tree: 'plant', house: 'doghouse', bowl: 'fountain' }[i.id] || i.id : i.id === 'duck' ? 'squeaky' : i.id);

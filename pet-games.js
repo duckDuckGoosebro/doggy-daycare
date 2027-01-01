@@ -3,7 +3,8 @@ import { h } from './html.js';
 import { today } from './logic.js';
 import { BREEDS, GAMES } from './pet.js';
 import { drawDog } from './dog-art.js';
-import { sprite, scenery } from './pet-sprites.js';
+import { sprite } from './pet-sprites.js';
+import { play as sound } from './sound.js';
 import { playPuzzle } from './pet-puzzle.js';
 
 const any = (list) => list[Math.floor(Math.random() * list.length)];
@@ -26,7 +27,7 @@ const howTo = {
 // t: { pet, draw, go, now, asleep, back }
 export function playGame(root, id, t) {
   const { pet } = t;
-  root.innerHTML = h`<div class="hud" id="hud" aria-live="polite"></div><div class="arena g-${id}" id="arena" tabindex="0" aria-label="${GAMES[id].name}"></div><div class="pads" id="pads"></div>`;
+  root.innerHTML = h`<div class="hud" id="hud" aria-live="polite"></div><div class="arena g-${id} ${['catch', 'school', 'frisbee', 'bubbles'].includes(id) ? `room-${pet.room}` : ''}" id="arena" tabindex="0" aria-label="${GAMES[id].name}"></div><div class="pads" id="pads"></div>`;
   const arena = root.querySelector('#arena'), hud = root.querySelector('#hud'), pads = root.querySelector('#pads');
   const alive = () => arena.isConnected;
   const say = (text) => { hud.textContent = text; };
@@ -38,13 +39,12 @@ export function playGame(root, id, t) {
     b?.focus({ preventScroll: true });
     b?.addEventListener('click', start);
   };
-  const outdoors = () => { arena.innerHTML = ['memory', 'dig', 'puzzle'].includes(id) ? '' : scenery(); };
-  const start = () => { outdoors(); pads.innerHTML = ''; say(''); arena.focus({ preventScroll: true }); play[id](); };
+  const start = () => { sound('tap'); arena.innerHTML = ''; pads.innerHTML = ''; say(''); arena.focus({ preventScroll: true }); play[id](); };
   function end(score, text) {
     if (!alive()) return;
     pads.innerHTML = '';
     const best = t.best ?? pet.best[id] ?? 0, won = t.go('finish', id, score, today(), t.now());
-    t.best = Math.max(best, score);
+    t.best = Math.max(best, score); sound(score > best ? 'win' : won ? 'level' : 'lose');
     say(`Score ${score}`);
     panel(score > best ? 'New best!' : 'Nice one!', `${text} Score ${score}, best ${t.best}. ${won ? `You won ${won} points.` : 'No points this time.'}`, 'Play again');
   }
@@ -87,9 +87,9 @@ export function playGame(root, id, t) {
           const caught = b.y > H - 105 && b.y < H - 40 && Math.abs(b.x - x) < 42;
           if (!caught && b.y < H) continue;
           b.e.remove(); bits.splice(bits.indexOf(b), 1);
-          if (caught && b.bad) { lives--; arena.classList.add('ouch'); setTimeout(() => arena.classList.remove('ouch'), 250); } else if (caught) { score += b.worth; pop(`+${b.worth}`, b.x - 10, H - 120); }
+          if (caught && b.bad) { lives--; sound('hurt'); arena.classList.add('ouch'); setTimeout(() => arena.classList.remove('ouch'), 250); } else if (caught) { score += b.worth; sound('coin'); pop(`+${b.worth}`, b.x - 10, H - 120); }
         }
-        say(`Treats ${score} · ${'❤️'.repeat(lives)} · ${Math.ceil(time)} s`);
+        say(`Treats ${score} · Lives ${lives} · ${Math.ceil(time)} s`);
         if (time > 0 && lives > 0) return;
         arena.onpointerdown = arena.onpointermove = arena.onkeydown = null;
         end(score, lives ? `${pet.name} caught a feast.` : `Too many foods that are bad for dogs.`);
@@ -101,13 +101,13 @@ export function playGame(root, id, t) {
       const W = arena.clientWidth, dog = actor('walk'), things = [], dx = 70;
       let y = 0, vy = 0, speed = 210, next = 1.2, time = 0, bones = 0;
       dog.style.left = `${dx - 65}px`;
-      const jump = (e) => { if (e.type === 'keydown' && ![' ', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); if (y === 0) vy = 600; };
+      const jump = (e) => { if (e.type === 'keydown' && ![' ', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); if (y === 0) { vy = 600; sound('jump'); } };
       arena.onpointerdown = arena.onkeydown = jump;
       frames((dt) => {
         time += dt; speed += 5 * dt; next -= dt;
         if (y > 0 || vy > 0) { y = Math.max(0, y + vy * dt); vy = y ? vy - 1500 * dt : 0; }
         dog.style.transform = `translateY(${-y}px)`;
-        arena.style.setProperty('--shift', `${-(time * 120) % 400}px`);
+        arena.style.setProperty('--shift', `${-time * 120}px`);
         if (next <= 0) {
           const bone = Math.random() < 0.3;
           things.push({ e: icon(bone ? 'bone' : any(['cone', 'rock', 'log', 'cactus']), 'bit low'), x: W + 20, up: bone ? 85 : 0, bone });
@@ -118,12 +118,13 @@ export function playGame(root, id, t) {
           o.x -= speed * dt;
           o.e.style.transform = `translate(${o.x - 16}px, ${-o.up}px)`;
           const near = Math.abs(o.x - dx) < 28;
-          if (o.bone && near && Math.abs(y + 25 - o.up) < 45) { bones++; pop('+5', dx - 10, arena.clientHeight - 150); o.e.remove(); things.splice(things.indexOf(o), 1); } else if (!o.bone && near && y < 26) hit = true;
+          if (o.bone && near && Math.abs(y + 25 - o.up) < 45) { bones++; sound('coin'); pop('+5', dx - 10, arena.clientHeight - 150); o.e.remove(); things.splice(things.indexOf(o), 1); } else if (!o.bone && near && y < 26) hit = true;
           else if (o.x < -30) { o.e.remove(); things.splice(things.indexOf(o), 1); }
         }
         const score = Math.floor(time * 2) + bones * 5;
-        say(`Score ${score} · 🦴 ${bones}`);
+        say(`Score ${score} · Bones ${bones}`);
         if (!hit) return;
+        sound('hurt');
         arena.onpointerdown = arena.onkeydown = null;
         dog.classList.remove('walk');
         end(score, `${pet.name} ran for ${Math.round(time)} seconds.`);
@@ -135,28 +136,28 @@ export function playGame(root, id, t) {
       const cards = shuffle(shuffle(Object.keys(BREEDS)).slice(0, 6).flatMap((b) => [b, b]));
       arena.innerHTML = h`<div class="cards">${cards.map((_, i) => h`<button class="flip-card" data-i="${i}" aria-label="Card ${i + 1}, face down">${sprite('paw')}</button>`)}</div>`;
       let open = [], turns = 0, pairs = 0;
-      const face = (b, up) => { b.classList.toggle('up', up); const breed = cards[b.dataset.i]; b.innerHTML = up ? h`${drawDog(BREEDS[breed])}<small>${breed}</small>` : sprite('paw'); b.setAttribute('aria-label', up ? breed : `Card ${Number(b.dataset.i) + 1}, face down`); };
+      const face = (b, up) => { b.classList.toggle('up', up); const breed = cards[b.dataset.i]; b.innerHTML = up ? h`${drawDog(BREEDS[breed], { still: true })}<small>${breed}</small>` : sprite('paw'); b.setAttribute('aria-label', up ? breed : `Card ${Number(b.dataset.i) + 1}, face down`); };
       say('Turns 0');
       arena.querySelector('.cards').onclick = async (e) => {
         const b = e.target.closest('.flip-card');
         if (!b || b.classList.contains('up') || open.length === 2) return;
-        face(b, true); open.push(b);
+        face(b, true); open.push(b); sound('tap');
         if (open.length < 2) return;
         say(`Turns ${++turns}`);
         const [one, two] = open;
-        if (cards[one.dataset.i] === cards[two.dataset.i]) { open = []; one.classList.add('done'); two.classList.add('done'); if (++pairs === 6) { await wait(900); arena.innerHTML = ''; end(Math.max(0, 30 - turns), `All matched in ${turns} turns.`); } return; }
+        if (cards[one.dataset.i] === cards[two.dataset.i]) { open = []; sound('coin'); one.classList.add('done'); two.classList.add('done'); if (++pairs === 6) { await wait(900); arena.innerHTML = ''; end(Math.max(0, 30 - turns), `All matched in ${turns} turns.`); } return; }
         await wait(1000);
         face(one, false); face(two, false); open = [];
       };
     },
 
     async school() {
-      const dog = actor('center'), tricks = [['speak', '💬', 'Speak'], ['paw', '🐾', 'Paw'], ['spin', '🌀', 'Spin'], ['jump', '⬆️', 'Jump']], order = [];
+      const dog = actor('center'), tricks = [['speak', 'woof', 'Speak'], ['paw', 'paw', 'Paw'], ['spin', 'swap', 'Spin'], ['jump', 'star', 'Jump']], order = [];
       let told = [], turn = false;
-      pads.innerHTML = h`${tricks.map(([k, i, label]) => h`<button data-k="${k}"><span aria-hidden="true">${i}</span> ${label}</button>`)}`;
+      pads.innerHTML = h`${tricks.map(([k, i, label]) => h`<button data-k="${k}">${sprite(i)} ${label}</button>`)}`;
       const show = async (k, ms) => {
         const pad = pads.querySelector(`[data-k="${k}"]`);
-        pad?.classList.add('primary'); dog.classList.add(`t-${k}`);
+        pad?.classList.add('primary'); sound(k === 'spin' || k === 'jump' ? `${k}-note` : k); dog.classList.add(`t-${k}`);
         await wait(ms);
         pad?.classList.remove('primary'); dog.classList.remove(`t-${k}`);
         await wait(140);
@@ -197,7 +198,7 @@ export function playGame(root, id, t) {
         dog.classList.remove('walk', 'flip'); dog.style.transform = `translateX(${home - 100}px)`;
         say(`Throw ${throws + 1} of 5 · score ${score}`);
       };
-      const toss = () => { if (!flying) { flying = { to: power, t: 0 }; throws++; } };
+      const toss = () => { if (!flying) { flying = { to: power, t: 0 }; throws++; sound('throw'); } };
       pads.innerHTML = h`<button class="primary" data-throw>Throw</button>`;
       pads.onclick = (e) => { if (e.target.closest('[data-throw]')) toss(); };
       arena.onkeydown = (e) => { if (e.key === ' ') { e.preventDefault(); toss(); } };
@@ -211,7 +212,7 @@ export function playGame(root, id, t) {
         if (k < 1 || flying.scored) { if (flying.t < 1.8) return; } else {
           flying.scored = true;
           const got = Math.max(0, Math.round(20 - Math.abs(flying.to - target) * 100));
-          score += got; dog.classList.remove('walk');
+          score += got; sound(got >= 17 ? 'win' : got ? 'coin' : 'no'); dog.classList.remove('walk');
           pop(got >= 17 ? `Perfect! +${got}` : got ? `+${got}` : 'Missed', Math.min(x - 30, W - 130), 150);
           say(`Throw ${throws} of 5 · score ${score}`);
           return;
@@ -229,7 +230,7 @@ export function playGame(root, id, t) {
       const burst = (b) => {
         if (!list.includes(b)) return;
         list.splice(list.indexOf(b), 1); b.e.remove();
-        score = Math.max(0, score + b.worth);
+        score = Math.max(0, score + b.worth); sound(b.worth > 0 ? 'pop' : 'hurt');
         pop(b.worth > 0 ? `+${b.worth}` : 'Ouch!', b.x, b.y);
         if (b.worth > 0) { dog.classList.add('t-jump'); setTimeout(() => dog.classList.remove('t-jump'), 500); }
       };
@@ -267,9 +268,9 @@ export function playGame(root, id, t) {
       arena.querySelector('.plot').onclick = async (e) => {
         const b = e.target.closest('[data-i]');
         if (!b || b.disabled || digs <= 0 || found === 3) return;
-        b.disabled = true; digs--;
+        b.disabled = true; digs--; sound('dig');
         const i = Number(b.dataset.i), left = bones.filter((x) => !arena.querySelector(`[data-i="${x}"] .sprite.found`));
-        if (bones.includes(i)) { found++; b.innerHTML = sprite('bone'); b.firstElementChild.classList.add('found'); b.setAttribute('aria-label', 'Bone found'); }
+        if (bones.includes(i)) { found++; sound('coin'); b.innerHTML = sprite('bone'); b.firstElementChild.classList.add('found'); b.setAttribute('aria-label', 'Bone found'); }
         else {
           const steps = Math.min(...left.map((x) => Math.abs((x % size) - (i % size)) + Math.abs(Math.floor(x / size) - Math.floor(i / size))));
           b.textContent = steps; b.className = steps === 1 ? 'hot' : steps === 2 ? 'warm' : 'cold'; b.setAttribute('aria-label', `Empty, ${steps} steps from a bone`);
@@ -289,9 +290,9 @@ export function playGame(root, id, t) {
         ['puddle', 'Splash in the puddle', ['Muddy paws, big smile.', 'Splash!']], ['flowers', 'Smell the flowers', ['Achoo!', 'A bee says hello.']], ['hole', 'Dig here', ['Found an old bone!', 'Found a lost sock.']], ['mailbox', 'Greet the mail carrier', ['Got a biscuit!', 'Best friends forever.']],
         ['cat', 'Meet the cat', ['The cat is not impressed.', 'They touched noses!']], ['leaves', 'Jump in the leaves', ['Leaves everywhere!', 'Found a tennis ball!']], ['kid', 'Let them pet you', ['"Good dog!"', 'Ear scratches, the best kind.']], ['duck', 'Watch the ducks', ['Quack.', 'The ducks waddle along.']], ['truck', 'Howl along', ['Awoooo!', 'The firefighters wave.']],
       ]).slice(0, 8);
-      const look = (name) => name === 'dog' ? drawDog(BREEDS[any(Object.keys(BREEDS))]) : sprite(name);
-      const gap = 260, world = Object.assign(document.createElement('div'), { className: 'world' });
-      world.innerHTML = h`${stops.map(([i], k) => h`<span class="stop" style="left:${(k + 1) * gap + 80}px">${look(i)}</span>`)}<span class="stop home" style="left:${(stops.length + 1) * gap + 70}px">${sprite('house')}</span>${stops.map((_, k) => h`<span class="stop back" style="left:${k * gap + 190}px">${sprite(any(['house', 'pine', 'tree']))}</span>`)}`;
+      const look = (name) => name === 'dog' ? drawDog(BREEDS[any(Object.keys(BREEDS))], { still: true }) : sprite(name);
+      const gap = 340, world = Object.assign(document.createElement('div'), { className: 'world' });
+      world.innerHTML = h`${stops.map(([i], k) => h`<span class="stop" style="left:${(k + 1) * gap + 205}px">${look(i)}</span>`)}<span class="stop home" style="left:${(stops.length + 1) * gap + 205}px">${sprite('house')}</span>${stops.map((_, k) => h`<span class="stop back" style="left:${k * gap + 30}px">${sprite(any(['house', 'pine', 'tree']))}</span>`)}`;
       arena.append(world);
       const dog = actor('stroll');
       let at = 0, next = 0, seen = 0, going = false;
@@ -301,7 +302,7 @@ export function playGame(root, id, t) {
         going = true; pads.innerHTML = ''; say(`${seen} explored · out for a walk`); dog.classList.add('walk');
         frames((dt) => {
           at = Math.min(at + 150 * dt, (next + 1) * gap);
-          world.style.transform = `translateX(${-at}px)`; arena.style.setProperty('--shift', `${-(at * 0.3) % 400}px`);
+          world.style.transform = `translateX(${-at}px)`; arena.style.setProperty('--shift', `${-at * 0.5}px`);
           if (at < (next + 1) * gap) return;
           going = false; dog.classList.remove('walk');
           if (next === stops.length) { end(seen, `Home again after ${stops.length} stops, ${seen} explored.`); return false; }
@@ -312,7 +313,7 @@ export function playGame(root, id, t) {
             seen += lucky ? 2 : 1;
             pads.innerHTML = ''; say(`${any(results)}${lucky ? ' Lucky find: counts double!' : ''}`);
             const trick = any(['jump', 'spin', 'speak', 'beg']);
-            dog.classList.add(`t-${trick}`);
+            dog.classList.add(`t-${trick}`); sound(lucky ? 'level' : 'bark');
             await wait(1100);
             dog.classList.remove(`t-${trick}`);
             if (alive()) buttons([['Keep walking', stroll]]);
